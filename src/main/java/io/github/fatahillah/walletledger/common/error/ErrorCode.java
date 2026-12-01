@@ -16,6 +16,7 @@ public enum ErrorCode {
   EMAIL_ALREADY_REGISTERED(HttpStatus.CONFLICT, "Email already registered"),
   INSUFFICIENT_FUNDS(HttpStatus.UNPROCESSABLE_CONTENT, "Insufficient funds"),
   WALLET_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Wallet limit reached"),
+  AMOUNT_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "Amount limit exceeded"),
   METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
   UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");

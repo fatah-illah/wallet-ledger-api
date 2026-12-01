@@ -21,8 +21,18 @@ spring:
     password: ${POSTGRES_PASSWORD:}
     placeholders:
       "[app_db_user]": ${spring.datasource.username}
+  jackson:
+    # Money arrives as JSON integers only: 100.5 must be rejected, not truncated to 100, and "100"
+    # (a string) must not be silently turned into a number.
+    deserialization:
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
 
 app:
+  limits:
+    # Whole rupiah. There is no payment gateway, so this caps what one call can mint.
+    max-top-up-amount: 50000000
   admin:
     email: ${ADMIN_EMAIL:admin@walletledger.local}
     # Required. Startup fails if missing (no default admin password, ever).

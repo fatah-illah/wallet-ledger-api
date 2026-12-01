@@ -8,8 +8,15 @@ import io.github.fatahillah.walletledger.common.web.RequestIdFilter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -68,6 +75,63 @@ class ErrorHandlingWebTest {
             .exchange();
 
     assertProblem(result, 400, "MALFORMED_REQUEST");
+    assertThat(result)
+        .bodyJson()
+        .extractingPath("$.detail")
+        .isEqualTo("Request body is missing or not valid JSON");
+  }
+
+  static Stream<Arguments> unreadableBodies() {
+    String invalidJson = "Request body is missing or not valid JSON";
+    return Stream.of(
+        // Truly invalid JSON (or no body): the generic message.
+        Arguments.of("{not json", invalidJson),
+        Arguments.of("", invalidJson),
+        Arguments.of("{\"amount\": tru}", invalidJson),
+        Arguments.of("{\"amount\": 1", invalidJson),
+        // Valid JSON, wrong type or format: name the field and say what it must be.
+        Arguments.of("{\"amount\":100.5}", "Field 'amount' must be a whole number"),
+        Arguments.of("{\"amount\":1e3}", "Field 'amount' must be a whole number"),
+        Arguments.of("{\"amount\":\"100\"}", "Field 'amount' must be a whole number"),
+        Arguments.of("{\"amount\":true}", "Field 'amount' must be a whole number"),
+        Arguments.of("{\"amount\":99999999999999999999}", "Field 'amount' is out of range"),
+        Arguments.of("{\"ref\":\"nope\"}", "Field 'ref' must be a UUID"),
+        Arguments.of("{\"color\":\"PURPLE\"}", "Field 'color' must be one of: RED, GREEN"),
+        Arguments.of("{\"note\":{\"a\":1}}", "Field 'note' must be a string"),
+        Arguments.of(
+            "{\"lines\":[{\"amount\":1},{\"amount\":\"x\"}]}",
+            "Field 'lines[1].amount' must be a whole number"),
+        Arguments.of("{\"lines\":{}}", "Field 'lines' must be an array"),
+        Arguments.of("[1, 2]", "Request body must be a JSON object"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("unreadableBodies")
+  void unreadableBodyExplainsWhatIsWrongWithCodeMalformedRequest(String body, String detail) {
+    MvcTestResult result =
+        mvc.post()
+            .uri("/test/typed")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body)
+            .exchange();
+
+    assertProblem(result, 400, "MALFORMED_REQUEST");
+    assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo(detail);
+  }
+
+  @Test
+  void rejectedValuesAreNeverEchoedBack() throws Exception {
+    MvcTestResult result =
+        mvc.post()
+            .uri("/test/typed")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"ref\":\"secret-value-123\",\"amount\":\"also-secret-456\"}")
+            .exchange();
+
+    assertProblem(result, 400, "MALFORMED_REQUEST");
+    assertThat(result.getResponse().getContentAsString())
+        .doesNotContain("secret-value-123")
+        .doesNotContain("also-secret-456");
   }
 
   @Test
@@ -112,6 +176,20 @@ class ErrorHandlingWebTest {
 
   record CreateItem(@NotBlank String name, @Positive int quantity) {}
 
+  enum Color {
+    RED,
+    GREEN
+  }
+
+  record Line(long amount) {}
+
+  record Typed(
+      @Nullable Long amount,
+      @Nullable UUID ref,
+      @Nullable Color color,
+      @Nullable String note,
+      @Nullable List<Line> lines) {}
+
   @RestController
   static class TestController {
 
@@ -123,6 +201,11 @@ class ErrorHandlingWebTest {
     @PostMapping("/test/items")
     String create(@Valid @RequestBody CreateItem item) {
       return item.name();
+    }
+
+    @PostMapping("/test/typed")
+    String typed(@RequestBody Typed body) {
+      return "ok";
     }
 
     @GetMapping("/test/items/{id}")

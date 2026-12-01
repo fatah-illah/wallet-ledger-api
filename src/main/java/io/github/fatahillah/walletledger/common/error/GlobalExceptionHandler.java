@@ -87,7 +87,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
           case HandlerMethodValidationException e ->
               problem(ErrorCode.VALIDATION_FAILED, "Request parameters are invalid");
           case HttpMessageNotReadableException e ->
-              problem(ErrorCode.MALFORMED_REQUEST, "Request body is missing or not valid JSON");
+              problem(ErrorCode.MALFORMED_REQUEST, JsonBodyErrors.detail(e));
           case NoResourceFoundException e ->
               problem(ErrorCode.RESOURCE_NOT_FOUND, "Resource not found");
           case HttpRequestMethodNotSupportedException e ->

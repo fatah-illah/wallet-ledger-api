@@ -1,0 +1,69 @@
+package io.github.fatahillah.walletledger.wallet;
+
+import io.github.fatahillah.walletledger.common.error.ApiException;
+import io.github.fatahillah.walletledger.common.error.ErrorCode;
+import io.github.fatahillah.walletledger.ledger.Journal;
+import io.github.fatahillah.walletledger.ledger.JournalType;
+import io.github.fatahillah.walletledger.ledger.LedgerAccountService;
+import io.github.fatahillah.walletledger.ledger.Posting;
+import io.github.fatahillah.walletledger.ledger.PostingService;
+import io.github.fatahillah.walletledger.ledger.SystemAccount;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Adds money to a wallet. There is no payment gateway: the money comes from the system account
+ * {@code SYS_TOPUP_CLEARING}, which goes negative by the total ever topped up, so all balances
+ * still sum to 0.
+ */
+@Service
+@EnableConfigurationProperties(LimitsProperties.class)
+public class TopUpService {
+
+  private final WalletService wallets;
+  private final LedgerAccountService ledgerAccounts;
+  private final PostingService posting;
+  private final LimitsProperties limits;
+
+  TopUpService(
+      WalletService wallets,
+      LedgerAccountService ledgerAccounts,
+      PostingService posting,
+      LimitsProperties limits) {
+    this.wallets = wallets;
+    this.ledgerAccounts = ledgerAccounts;
+    this.posting = posting;
+    this.limits = limits;
+  }
+
+  /**
+   * @throws ApiException 404 if the wallet doesn't exist or isn't the caller's (checked before
+   *     anything else, so the limit error can't be used to probe ids); {@link
+   *     ErrorCode#AMOUNT_LIMIT_EXCEEDED} above the configured maximum
+   */
+  @Transactional
+  public TopUpResponse topUp(UUID walletId, UUID ownerId, long amount) {
+    Wallet wallet = wallets.get(walletId, ownerId);
+    if (amount <= 0) {
+      throw new IllegalArgumentException("amount must be positive"); // the request already checks
+    }
+    if (amount > limits.maxTopUpAmount()) {
+      throw new ApiException(
+          ErrorCode.AMOUNT_LIMIT_EXCEEDED,
+          "A top-up can be at most " + limits.maxTopUpAmount() + " IDR");
+    }
+
+    UUID clearing = ledgerAccounts.get(SystemAccount.TOPUP_CLEARING).id();
+    Journal journal =
+        posting.post(
+            JournalType.TOPUP,
+            "Top-up to wallet " + wallet.walletNumber(),
+            List.of(new Posting(clearing, -amount), new Posting(wallet.ledgerAccountId(), amount)));
+
+    long balance = ledgerAccounts.get(wallet.ledgerAccountId()).balance();
+    return new TopUpResponse(journal.id(), wallet.id(), amount, balance, journal.createdAt());
+  }
+}
