@@ -1,6 +1,9 @@
 package io.github.fatahillah.walletledger.wallet;
 
+import io.github.fatahillah.walletledger.common.openapi.OpenApiConfig;
 import io.github.fatahillah.walletledger.ledger.LedgerAccountService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.Objects;
 import java.util.UUID;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/v1/admin/wallets/{id}")
+@Tag(name = OpenApiConfig.TAG_ADMIN)
 class AdminWalletController {
 
   private final WalletService wallets;
@@ -29,6 +33,12 @@ class AdminWalletController {
   }
 
   @PostMapping("/freeze")
+  @Operation(
+      operationId = "freezeWallet",
+      summary = "Freeze any wallet",
+      description =
+          "A frozen wallet can't send, receive or be topped up; it keeps its balance. Idempotent"
+              + " (`changed: false` if already frozen). Audited with the reason.")
   AdminWalletResponse freeze(
       @AuthenticationPrincipal Jwt jwt,
       @PathVariable UUID id,
@@ -37,6 +47,10 @@ class AdminWalletController {
   }
 
   @PostMapping("/unfreeze")
+  @Operation(
+      operationId = "unfreezeWallet",
+      summary = "Unfreeze any wallet",
+      description = "Idempotent (`changed: false` if already active). Audited with the reason.")
   AdminWalletResponse unfreeze(
       @AuthenticationPrincipal Jwt jwt,
       @PathVariable UUID id,

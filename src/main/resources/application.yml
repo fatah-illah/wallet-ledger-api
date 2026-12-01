@@ -68,5 +68,9 @@ management:
         enabled: true
 
 springdoc:
+  # Success bodies are JSON (otherwise documented as */*); errors are application/problem+json.
+  default-produces-media-type: application/json
   swagger-ui:
     path: /swagger-ui.html
+    # Keep the "Authorize" token across page reloads (stored in the browser only).
+    persist-authorization: true

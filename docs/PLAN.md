@@ -173,6 +173,21 @@ GET  /api/v1/admin/reconciliation
   JSON with a wrong field type gets a field-specific detail, e.g. "Field 'amount' must be a whole
   number" or "Field 'lines[1].amount' is out of range". The rejected value is never echoed back.
 - OpenAPI/Swagger UI at `/swagger-ui.html`, with a bearer security scheme.
+  - `OpenApiConfig` defines a `bearerAuth` scheme (HTTP bearer, JWT) applied globally; register
+    and login opt out with an empty `@SecurityRequirements`. It also defines one `Problem` schema
+    (RFC 9457 plus `code`, which lists every `ErrorCode`, `requestId` and `errors[]`), and a
+    customizer that adds the standard errors to every operation **by rule**: 400 if it takes
+    input, 401 if secured, 403 under `/admin/`, 404 on `{id}` paths, and 500 always. Each has an
+    example matching its own status and code, so a new endpoint can't forget them.
+  - Per endpoint: tags in a fixed order (Auth, Users, Wallets, Top-ups, Transfers, History,
+    Admin), a summary, an explicit `operationId` (stable client method names), `201` on creates,
+    endpoint-specific 401/409/422 with the codes they can return, a **required**
+    `Idempotency-Key` header and the `Idempotent-Replayed` response header on money endpoints,
+    and request examples. Success bodies are `application/json`; Swagger UI keeps the token
+    across reloads (`persist-authorization`).
+  - `OpenApiDocumentIntegrationTest` pins all of this down. It was also checked in a real
+    browser: Authorize with a JWT, then `GET /me` returns 200, still 200 after a reload; with an
+    expired token the bearer is sent and the API correctly returns 401.
 
 ## 6. Engineering
 
