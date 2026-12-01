@@ -42,7 +42,8 @@ public class TopUpService {
   /**
    * @throws ApiException 404 if the wallet doesn't exist or isn't the caller's (checked before
    *     anything else, so the limit error can't be used to probe ids); {@link
-   *     ErrorCode#AMOUNT_LIMIT_EXCEEDED} above the configured maximum
+   *     ErrorCode#AMOUNT_LIMIT_EXCEEDED} above the configured maximum; {@link
+   *     ErrorCode#WALLET_FROZEN} if the wallet is frozen
    */
   @Transactional
   public TopUpResponse topUp(UUID walletId, UUID ownerId, long amount) {
@@ -54,6 +55,13 @@ public class TopUpService {
       throw new ApiException(
           ErrorCode.AMOUNT_LIMIT_EXCEEDED,
           "A top-up can be at most " + limits.maxTopUpAmount() + " IDR");
+    }
+
+    // Same lock order as transfers: the wallet row (FOR SHARE) first, then the ledger accounts.
+    // A freeze waits for this top-up, and a top-up that starts after a freeze sees FROZEN.
+    if (wallets.lockForPosting(wallet.id()).status() == WalletStatus.FROZEN) {
+      throw new ApiException(
+          ErrorCode.WALLET_FROZEN, "Your wallet is frozen and cannot receive top-ups");
     }
 
     UUID clearing = ledgerAccounts.get(SystemAccount.TOPUP_CLEARING).id();

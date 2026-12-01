@@ -10,11 +10,15 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WalletService {
+
+  private static final Logger log = LoggerFactory.getLogger(WalletService.class);
 
   /** Must match {@code wallets_slot_check} in V5__wallets.sql, which is the real limit. */
   public static final int MAX_WALLETS_PER_USER = 5;
@@ -81,6 +85,34 @@ public class WalletService {
   @Transactional
   public List<Wallet> lockForTransfer(UUID first, UUID second) {
     return wallets.lockShared(List.of(first, second));
+  }
+
+  /** Share-locks one wallet (as {@link #lockForTransfer} does for two) and returns its state. */
+  @Transactional
+  public Wallet lockForPosting(UUID walletId) {
+    return wallets.lockShared(List.of(walletId)).getFirst();
+  }
+
+  /** Result of an admin status change; {@code changed} is false if it already had that status. */
+  public record StatusChange(Wallet wallet, boolean changed) {}
+
+  /**
+   * Admin freeze/unfreeze. Idempotent: setting the current status again changes nothing and writes
+   * no audit event. A real change and its audit event are written in one transaction.
+   *
+   * @throws ApiException 404 if no wallet has this id
+   */
+  @Transactional
+  public StatusChange changeStatus(
+      UUID walletId, WalletStatus status, UUID adminId, String reason) {
+    Optional<Wallet> updated = wallets.updateStatus(walletId, status);
+    if (updated.isEmpty()) {
+      Wallet current = wallets.findByIdForAdmin(walletId).orElseThrow(ApiException::notFound);
+      return new StatusChange(current, false);
+    }
+    wallets.insertStatusEvent(walletId, status, adminId, reason.strip());
+    log.info("Wallet {} set to {} by admin {}", walletId, status, adminId);
+    return new StatusChange(updated.get(), true);
   }
 
   private int lowestFreeSlot(UUID ownerId) {

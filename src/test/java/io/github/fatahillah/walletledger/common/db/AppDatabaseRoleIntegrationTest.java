@@ -99,7 +99,7 @@ class AppDatabaseRoleIntegrationTest {
                 TestcontainersConfiguration.APP_DB_USER);
 
     assertThat(privileges)
-        .containsExactly(
+        .containsExactlyInAnyOrder(
             "journal_transactions:INSERT",
             "journal_transactions:SELECT",
             "ledger_accounts:INSERT",
@@ -110,6 +110,8 @@ class AppDatabaseRoleIntegrationTest {
             "transfers:SELECT",
             "users:INSERT",
             "users:SELECT",
+            "wallet_status_events:INSERT",
+            "wallet_status_events:SELECT",
             "wallets:INSERT",
             "wallets:SELECT");
   }

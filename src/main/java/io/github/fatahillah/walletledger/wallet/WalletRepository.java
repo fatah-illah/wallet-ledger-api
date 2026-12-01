@@ -97,6 +97,49 @@ class WalletRepository {
         .list();
   }
 
+  /**
+   * Admin-only lookup by id, any owner. Used only behind /api/v1/admin/** (ROLE_ADMIN); user
+   * endpoints must keep using {@link #findByIdAndOwnerId}.
+   */
+  Optional<Wallet> findByIdForAdmin(UUID id) {
+    return jdbc.sql("SELECT " + COLUMNS + " FROM wallets WHERE id = :id")
+        .param("id", id)
+        .query(WALLET)
+        .optional();
+  }
+
+  /**
+   * Sets the status if it differs and returns the updated wallet, or empty if the wallet doesn't
+   * exist or already has that status. The UPDATE takes the row lock, so it waits for transfers and
+   * top-ups holding FOR SHARE on this wallet, and those that start after it see the new status.
+   */
+  Optional<Wallet> updateStatus(UUID id, WalletStatus status) {
+    return jdbc.sql(
+            """
+            UPDATE wallets SET status = :status
+            WHERE id = :id AND status <> :status
+            RETURNING %s\
+            """
+                .formatted(COLUMNS))
+        .param("id", id)
+        .param("status", status.name())
+        .query(WALLET)
+        .optional();
+  }
+
+  void insertStatusEvent(UUID walletId, WalletStatus status, UUID changedBy, String reason) {
+    jdbc.sql(
+            """
+            INSERT INTO wallet_status_events (wallet_id, status, changed_by, reason)
+            VALUES (:walletId, :status, :changedBy, :reason)\
+            """)
+        .param("walletId", walletId)
+        .param("status", status.name())
+        .param("changedBy", changedBy)
+        .param("reason", reason)
+        .update();
+  }
+
   List<Wallet> findAllByOwnerId(UUID ownerId) {
     return jdbc.sql(
             "SELECT " + COLUMNS + " FROM wallets WHERE owner_id = :ownerId ORDER BY created_at, id")
