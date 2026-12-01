@@ -1,6 +1,7 @@
 # wallet-ledger-api
 
 [![CI](https://github.com/fatah-illah/wallet-ledger-api/actions/workflows/ci.yml/badge.svg)](https://github.com/fatah-illah/wallet-ledger-api/actions/workflows/ci.yml)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/fatah-illah/wallet-ledger-api?quickstart=1)
 
 A Java 21 + Spring Boot 4 REST API for IDR wallets backed by a double-entry ledger.
 Demonstrates patterns used in banking/fintech backends: JWT-authenticated users, wallets,
@@ -9,6 +10,20 @@ idempotent money endpoints, deadlock-free concurrent transfers, a least-privileg
 and cursor-paginated history.
 
 Everything runs locally with Docker; there is no hosted instance.
+
+## Try it in your browser
+
+Click **Open in GitHub Codespaces** above, then **Create codespace**. It runs on **your own**
+GitHub account's Codespaces quota (personal accounts include a free monthly allowance). Stop or
+delete the codespace when you're done.
+
+- **First start takes a few minutes.** The codespace creates its own `.env`, with random passwords
+  and a fresh JWT key (git-ignored, never committed), then builds and starts the stack.
+- **Port 8080 opens in a new tab.** Add `/swagger-ui.html` to that URL for Swagger UI. The port
+  is private to you by default.
+- **Admin password:** run `cat .env` (or `grep ADMIN_PASSWORD .env`) in the codespace terminal.
+  Log in as `admin@walletledger.local`.
+- **Walkthrough:** run `./scripts/demo.sh` in the same terminal.
 
 ## Quick start
 
