@@ -40,6 +40,9 @@ public class SecurityConfig {
         .authorizeHttpRequests(auth ->
             auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login")
                 .permitAll()
+                // Exactly GET / (a redirect to Swagger UI); nothing below / is opened by this.
+                .requestMatchers(HttpMethod.GET, "/")
+                .permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info")
                 .permitAll()
                 .requestMatchers(

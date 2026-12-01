@@ -173,6 +173,11 @@ GET  /api/v1/admin/reconciliation
   JSON with a wrong field type gets a field-specific detail, e.g. "Field 'amount' must be a whole
   number" or "Field 'lines[1].amount' is out of range". The rejected value is never echoed back.
 - OpenAPI/Swagger UI at `/swagger-ui.html`, with a bearer security scheme.
+  - `GET /` returns a `302` to `/swagger-ui.html`, so a bare host URL (such as a forwarded
+    Codespaces port) opens Swagger UI. The security config permits exactly `GET /`; `POST /`
+    and every other path keep their rules. It is `@Hidden` from the OpenAPI document.
+    `RootRedirectIntegrationTest` covers the redirect, that a protected endpoint without a token
+    still gets 401, that `POST /` gets 401, and that `/` stays out of the document.
   - `OpenApiConfig` defines a `bearerAuth` scheme (HTTP bearer, JWT) applied globally; register
     and login opt out with an empty `@SecurityRequirements`. It also defines one `Problem` schema
     (RFC 9457 plus `code`, which lists every `ErrorCode`, `requestId` and `errors[]`), and a

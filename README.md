@@ -19,8 +19,7 @@ delete the codespace when you're done.
 
 - **First start takes a few minutes.** The codespace creates its own `.env`, with random passwords
   and a fresh JWT key (git-ignored, never committed), then builds and starts the stack.
-- **Port 8080 opens in a new tab.** Add `/swagger-ui.html` to that URL for Swagger UI. The port
-  is private to you by default.
+- **Swagger UI opens in a new tab** (forwarded port 8080). The port is private to you by default.
 - **Admin password:** run `cat .env` (or `grep ADMIN_PASSWORD .env`) in the codespace terminal.
   Log in as `admin@walletledger.local`.
 - **Walkthrough:** run `./scripts/demo.sh` in the same terminal.
@@ -51,7 +50,7 @@ docker compose up --build -d --wait   # PostgreSQL 18 + the app on http://localh
 ./scripts/demo.sh                     # ~40 checks: register → wallets → top-up → transfer → retry → history → admin
 ```
 
-- **Swagger UI:** <http://localhost:8080/swagger-ui.html>. Register or log in, click
+- **Swagger UI:** <http://localhost:8080> (the root redirects to it). Register or log in, click
   **Authorize**, paste the `accessToken`, and call any endpoint. Money endpoints need an
   `Idempotency-Key` header (any UUID).
 - **Step by step:** [`docs/demo.http`](docs/demo.http) runs the same flow request by request in
@@ -174,7 +173,7 @@ Each point is tested; [`docs/PLAN.md`](docs/PLAN.md) has the full reasoning.
 ## Testing
 
 ```bash
-./mvnw verify   # 213 tests on a real PostgreSQL (Testcontainers; Docker must be running),
+./mvnw verify   # 218 tests on a real PostgreSQL (Testcontainers; Docker must be running),
                 # plus formatting (Spotless) and coverage (JaCoCo: target/site/jacoco)
 ```
 

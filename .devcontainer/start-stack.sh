@@ -11,4 +11,4 @@ done
 docker info >/dev/null 2>&1 || { echo "start-stack: the Docker daemon did not start" >&2; exit 1; }
 
 docker compose up --build -d --wait
-echo "API ready on port 8080. Swagger UI: /swagger-ui.html"
+echo "API ready on port 8080; opening it shows Swagger UI."

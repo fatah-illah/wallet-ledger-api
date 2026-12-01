@@ -9,7 +9,7 @@
   "forwardPorts": [8080],
   "portsAttributes": {
     "8080": {
-      "label": "API (Swagger UI at /swagger-ui.html)",
+      "label": "API (opens Swagger UI)",
       "onAutoForward": "openBrowser"
     }
   }
