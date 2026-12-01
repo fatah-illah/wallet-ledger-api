@@ -11,6 +11,10 @@
     "8080": {
       "label": "API (opens Swagger UI)",
       "onAutoForward": "openBrowser"
+    },
+    "5432": {
+      "label": "PostgreSQL (not forwarded)",
+      "onAutoForward": "ignore"
     }
   }
 }

@@ -17,9 +17,13 @@ Click **Open in GitHub Codespaces** above, then **Create codespace**. It runs on
 GitHub account's Codespaces quota (personal accounts include a free monthly allowance). Stop or
 delete the codespace when you're done.
 
+- **VS Code asks whether to trust the folder:** choose **Trust Folder & Continue**, so the setup
+  scripts can run.
 - **First start takes a few minutes.** The codespace creates its own `.env`, with random passwords
   and a fresh JWT key (git-ignored, never committed), then builds and starts the stack.
 - **Swagger UI opens in a new tab** (forwarded port 8080). The port is private to you by default.
+  If your browser blocks that tab, open it from the **Ports** tab instead: port **8080**, globe
+  icon.
 - **Admin password:** run `cat .env` (or `grep ADMIN_PASSWORD .env`) in the codespace terminal.
   Log in as `admin@walletledger.local`.
 - **Walkthrough:** run `./scripts/demo.sh` in the same terminal.
@@ -173,7 +177,7 @@ Each point is tested; [`docs/PLAN.md`](docs/PLAN.md) has the full reasoning.
 ## Testing
 
 ```bash
-./mvnw verify   # 218 tests on a real PostgreSQL (Testcontainers; Docker must be running),
+./mvnw verify   # 220 tests on a real PostgreSQL (Testcontainers; Docker must be running),
                 # plus formatting (Spotless) and coverage (JaCoCo: target/site/jacoco)
 ```
 

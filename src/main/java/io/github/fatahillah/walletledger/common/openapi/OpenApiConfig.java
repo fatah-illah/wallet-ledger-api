@@ -16,11 +16,16 @@ import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.tags.Tag;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -90,6 +95,9 @@ public class OpenApiConfig {
                             "accessToken from POST /api/v1/auth/login or /register (RS256, 15"
                                 + " minutes)"))
                 .addSchemas("Problem", problemSchema()))
+        // Relative: "Try it out" calls the origin Swagger UI was loaded from, so it works behind
+        // a proxy (e.g. Codespaces port forwarding) without trusting X-Forwarded-* headers.
+        .servers(List.of(new Server().url("/").description("This server")))
         .addSecurityItem(new SecurityRequirement().addList(BEARER));
   }
 
@@ -101,6 +109,7 @@ public class OpenApiConfig {
         String path = pathEntry.getKey();
         for (Operation operation : pathEntry.getValue().readOperations()) {
           addStandardErrors(path, operation);
+          addMissingErrorExamples(operation);
         }
       }
     };
@@ -165,8 +174,54 @@ public class OpenApiConfig {
     }
   }
 
+  /**
+   * Error responses declared on an endpoint (@ApiResponse, e.g. 409/422) carry only the shared
+   * schema, whose sample is a generic 422; Swagger UI would show that for every one of them. Give
+   * each its own example: the first ErrorCode its description names whose HTTP status is the
+   * response code. A response that names no such code keeps no example (and fails
+   * OpenApiDocumentIntegrationTest).
+   */
+  private static void addMissingErrorExamples(Operation operation) {
+    for (var entry : operation.getResponses().entrySet()) {
+      String status = entry.getKey();
+      ApiResponse response = entry.getValue();
+      if (!(status.startsWith("4") || status.startsWith("5")) || response.getContent() == null) {
+        continue;
+      }
+      MediaType media = response.getContent().get(PROBLEM_JSON);
+      if (media == null || media.getExample() != null) {
+        continue;
+      }
+      documentedCode(response.getDescription(), Integer.parseInt(status))
+          .ifPresent(code -> media.setExample(problemExample(code, code.title())));
+    }
+  }
+
+  /** The first ErrorCode named in {@code description} (as a whole word) with this HTTP status. */
+  private static Optional<ErrorCode> documentedCode(@Nullable String description, int status) {
+    if (description == null) {
+      return Optional.empty();
+    }
+    return Arrays.stream(ErrorCode.values())
+        .filter(code -> code.status().value() == status)
+        .filter(code -> Pattern.compile("\\b" + code.name() + "\\b").matcher(description).find())
+        .min(Comparator.comparingInt(code -> description.indexOf(code.name())));
+  }
+
   /** A problem response whose example matches its own status and code. */
   private static ApiResponse problemResponse(String description, ErrorCode code, String detail) {
+    return new ApiResponse()
+        .description(description)
+        .content(
+            new Content()
+                .addMediaType(
+                    PROBLEM_JSON,
+                    new MediaType()
+                        .schema(new Schema<>().$ref(PROBLEM_REF))
+                        .example(problemExample(code, detail))));
+  }
+
+  private static Map<String, Object> problemExample(ErrorCode code, String detail) {
     var example = new LinkedHashMap<String, Object>();
     example.put("detail", detail);
     example.put("status", code.status().value());
@@ -177,13 +232,7 @@ public class OpenApiConfig {
       example.put(
           "errors", List.of(Map.of("field", "amount", "message", "must be greater than 0")));
     }
-    return new ApiResponse()
-        .description(description)
-        .content(
-            new Content()
-                .addMediaType(
-                    PROBLEM_JSON,
-                    new MediaType().schema(new Schema<>().$ref(PROBLEM_REF)).example(example)));
+    return example;
   }
 
   private static Schema<?> problemSchema() {

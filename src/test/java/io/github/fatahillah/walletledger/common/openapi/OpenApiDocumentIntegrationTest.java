@@ -210,6 +210,58 @@ class OpenApiDocumentIntegrationTest {
   }
 
   @Test
+  void serverUrlIsRelativeSoTryItOutCallsThePagesOwnOrigin() {
+    // An absolute URL such as http://localhost:8080 breaks "Try it out" behind a proxy
+    // (Codespaces port forwarding): the browser would call localhost instead of the proxy.
+    assertThat(doc.get("servers")).hasSize(1);
+    assertThat(doc.get("servers").get(0).get("url").asString()).isEqualTo("/");
+  }
+
+  /**
+   * Every error response carries an example, and the example belongs to that response: its status
+   * is the response code, its code is a real ErrorCode with that HTTP status, and it is one of the
+   * codes the response documents (named in its description).
+   */
+  @Test
+  void everyErrorExampleMatchesItsResponse() {
+    List<String> problems = new ArrayList<>();
+    for (var entry : operations().entrySet()) {
+      for (var response : entry.getValue().get("responses").properties()) {
+        String status = response.getKey();
+        if (!status.startsWith("4") && !status.startsWith("5")) {
+          continue;
+        }
+        String where = entry.getKey() + " " + status;
+        JsonNode media = response.getValue().get("content").get("application/problem+json");
+        JsonNode example = media == null ? null : media.get("example");
+        if (example == null) {
+          problems.add(where + ": no example");
+          continue;
+        }
+        int exampleStatus = example.get("status").asInt();
+        String code = example.get("code").asString();
+        if (exampleStatus != Integer.parseInt(status)) {
+          problems.add(where + ": example has status " + exampleStatus + " (" + code + ")");
+        }
+        ErrorCode errorCode =
+            Arrays.stream(ErrorCode.values())
+                .filter(c -> c.name().equals(code))
+                .findFirst()
+                .orElse(null);
+        if (errorCode == null) {
+          problems.add(where + ": example code " + code + " is not an ErrorCode");
+        } else if (errorCode.status().value() != Integer.parseInt(status)) {
+          problems.add(where + ": " + code + " is a " + errorCode.status().value() + " code");
+        }
+        if (!response.getValue().get("description").asString().contains(code)) {
+          problems.add(where + ": example code " + code + " is not documented by this response");
+        }
+      }
+    }
+    assertThat(problems).isEmpty();
+  }
+
+  @Test
   void swaggerUiKeepsTheAuthorizationAcrossReloads() {
     var config = new ApiClient(port).get("/v3/api-docs/swagger-config", null);
     assertThat(config.status()).isEqualTo(200);
