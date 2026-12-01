@@ -15,6 +15,13 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+logging:
+  structured:
+    format:
+      # One JSON object per line (Elastic Common Schema). MDC values such as requestId are
+      # included automatically as top-level fields.
+      console: ecs
+
 management:
   endpoints:
     web:

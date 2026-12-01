@@ -1,0 +1,32 @@
+package io.github.fatahillah.walletledger.common.error;
+
+import org.springframework.http.HttpStatus;
+
+/**
+ * Stable, machine-readable error codes returned in the {@code code} field of every error response.
+ * Clients branch on these, so existing codes must never be renamed or reused for another meaning.
+ */
+public enum ErrorCode {
+  VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validation failed"),
+  MALFORMED_REQUEST(HttpStatus.BAD_REQUEST, "Malformed request"),
+  RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found"),
+  METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
+  UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
+  INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
+
+  private final HttpStatus status;
+  private final String title;
+
+  ErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  public HttpStatus status() {
+    return status;
+  }
+
+  public String title() {
+    return title;
+  }
+}
