@@ -203,6 +203,15 @@ GET  /api/v1/admin/reconciliation
   tests.
 - **CI (GitHub Actions):** `./mvnw verify` (Testcontainers), JaCoCo report, Spotless check,
   `docker build` (no push), and the private-key scan.
+  - An **end-to-end job** starts the real stack with `docker compose up --build --wait` and runs
+    `scripts/demo.sh` against it.
+  - It uses no GitHub secrets. The job generates a throwaway `.env`: three random passwords and a
+    fresh 2048-bit RSA key in PKCS#8 DER/base64, so no PEM header exists anywhere. The values are
+    masked in the log, and the file is `chmod 600`.
+  - On failure it prints `docker compose logs`; it always runs `docker compose down -v`. It uses
+    only the already-pinned `actions/checkout`.
+  - The job caught a real bug: `.env.example`'s key command (`genpkey -outform DER`) produced
+    PKCS#1, which the app rejects. It now pipes through `openssl pkcs8 -topk8 -nocrypt`.
 - **Docker:** multi-stage build (Temurin 21 JDK → JRE, exact tags in Section 2), Spring Boot
   layered jar, non-root user, healthcheck. Compose starts the app only after Postgres is healthy.
   The app is on `:8080`.

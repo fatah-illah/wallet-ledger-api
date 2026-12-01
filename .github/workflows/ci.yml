@@ -54,3 +54,48 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Build only; the image is never pushed to a registry.
       - run: docker build -t wallet-ledger-api:ci .
+
+  e2e:
+    name: End-to-end demo (docker compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Throwaway credentials for this run only: generated here (no GitHub secrets), masked in
+      # the log, written to a git-ignored .env readable only by the runner user, and gone with the
+      # runner. The JWT key is DER/base64, so no PEM header appears anywhere.
+      - name: Generate .env
+        run: |
+          set -euo pipefail
+          postgres_password="$(openssl rand -hex 24)"
+          app_password="$(openssl rand -hex 24)"
+          admin_password="$(openssl rand -hex 16)"
+          # pkcs8 -topk8: OpenSSL 3's "genpkey -outform DER" writes PKCS#1, the app needs PKCS#8.
+          jwt_key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+            | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)"
+          for value in "$postgres_password" "$app_password" "$admin_password" "$jwt_key"; do
+            echo "::add-mask::$value"
+          done
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$postgres_password"
+            echo "POSTGRES_APP_PASSWORD=$app_password"
+            echo "ADMIN_PASSWORD=$admin_password"
+            echo "JWT_PRIVATE_KEY=$jwt_key"
+          } > .env
+
+      - name: Start the stack
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      # Reads ADMIN_PASSWORD from .env; exits non-zero at the first unexpected response.
+      - name: Run scripts/demo.sh
+        run: bash scripts/demo.sh
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs --no-color --timestamps
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
