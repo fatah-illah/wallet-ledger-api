@@ -51,6 +51,26 @@ public final class ApiClient {
     return r.json();
   }
 
+  /** Logs in and returns the access token. */
+  public String login(String email, String password) {
+    Response r =
+        post(
+            "/api/v1/auth/login",
+            """
+            {"email":"%s","password":"%s"}\
+            """
+                .formatted(email, password),
+            null);
+    if (r.status() != 200) {
+      throw new IllegalStateException("login failed: " + r.status());
+    }
+    return r.json().get("accessToken").asString();
+  }
+
+  public String loginAsAdmin() {
+    return login(IntegrationTest.ADMIN_EMAIL, IntegrationTest.ADMIN_PASSWORD);
+  }
+
   private HttpRequest.Builder request(String path, @Nullable String token) {
     var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
     if (token != null) {

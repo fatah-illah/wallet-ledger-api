@@ -1,6 +1,10 @@
 package io.github.fatahillah.walletledger.ledger;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -8,10 +12,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Recomputes every balance from the entries and compares. The database rules should make a mismatch
- * impossible; this is the independent check that proves it (exposed to admins in a later step).
+ * impossible; this is the independent check that proves it. Exposed to admins at GET
+ * /api/v1/admin/reconciliation; a failed check is also logged at ERROR.
  */
 @Service
 public class ReconciliationService {
+
+  private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
 
   private final JdbcClient jdbc;
 
@@ -55,6 +62,23 @@ public class ReconciliationService {
                 """)
             .query(Long.class)
             .single();
-    return new ReconciliationReport(mismatches, total, unbalancedJournals);
+    long accounts = jdbc.sql("SELECT count(*) FROM ledger_accounts").query(Long.class).single();
+    long journals =
+        jdbc.sql("SELECT count(*) FROM journal_transactions").query(Long.class).single();
+    // now() is the transaction start, i.e. the moment of the snapshot that was checked.
+    Instant checkedAt = jdbc.sql("SELECT now()").query(OffsetDateTime.class).single().toInstant();
+
+    var report =
+        new ReconciliationReport(
+            checkedAt, accounts, journals, mismatches, total, unbalancedJournals);
+    if (!report.balanced()) {
+      log.error(
+          "Ledger reconciliation FAILED: {} mismatched accounts, total balance {}, {} unbalanced"
+              + " journals",
+          mismatches.size(),
+          total,
+          unbalancedJournals);
+    }
+    return report;
   }
 }
