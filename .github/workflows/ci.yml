@@ -46,15 +46,8 @@ jobs:
           path: target/site/jacoco/
           if-no-files-found: ignore
 
-  docker:
-    name: Docker image build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Build only; the image is never pushed to a registry.
-      - run: docker build -t wallet-ledger-api:ci .
-
+  # Also the Docker image check: "compose up --build" builds the image from the Dockerfile (never
+  # pushed to a registry), so a broken Dockerfile fails this job.
   e2e:
     name: End-to-end demo (docker compose)
     runs-on: ubuntu-latest

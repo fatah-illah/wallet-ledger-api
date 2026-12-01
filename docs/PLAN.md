@@ -202,9 +202,10 @@ GET  /api/v1/admin/reconciliation
   integration tests with one shared container. Separate steps for the concurrency and idempotency
   tests.
 - **CI (GitHub Actions):** `./mvnw verify` (Testcontainers), JaCoCo report, Spotless check,
-  `docker build` (no push), and the private-key scan.
+  and the private-key scan.
   - An **end-to-end job** starts the real stack with `docker compose up --build --wait` and runs
-    `scripts/demo.sh` against it.
+    `scripts/demo.sh` against it. That build is also the Docker image check (no push); a separate
+    `docker build` job was removed as a duplicate.
   - It uses no GitHub secrets. The job generates a throwaway `.env`: three random passwords and a
     fresh 2048-bit RSA key in PKCS#8 DER/base64, so no PEM header exists anywhere. The values are
     masked in the log, and the file is `chmod 600`.

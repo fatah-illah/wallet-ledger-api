@@ -172,8 +172,8 @@ Each point is tested; [`docs/PLAN.md`](docs/PLAN.md) has the full reasoning.
 - **Bug-injection checks** (re-run by hand and recorded in `PLAN.md`): removing the lock ordering,
   `FOR SHARE`, the idempotency lock or the strict cursor comparison each makes specific tests fail.
 
-CI (GitHub Actions) runs `./mvnw verify`, builds the Docker image, and fails if any file contains
-a private key. An end-to-end job starts the stack with `docker compose` and runs
+CI (GitHub Actions) runs `./mvnw verify` and fails if any file contains a private key. An
+end-to-end job builds the Docker image, starts the stack with `docker compose`, and runs
 `scripts/demo.sh` against it. Its passwords and JWT key are generated inside the job, so it needs
 no repository secrets. On failure it prints the container logs, and it always tears down with
 `down -v`.
