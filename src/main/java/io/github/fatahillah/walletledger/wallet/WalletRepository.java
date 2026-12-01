@@ -1,0 +1,83 @@
+package io.github.fatahillah.walletledger.wallet;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Plain SQL, like the ledger. Every read takes the owner id: there is deliberately no lookup by id
+ * alone, so code can't load another user's wallet and then forget to check the owner.
+ */
+@Repository
+class WalletRepository {
+
+  private static final String COLUMNS =
+      "id, owner_id, slot, wallet_number, ledger_account_id, currency, status, created_at";
+
+  private static final RowMapper<Wallet> WALLET =
+      (rs, i) ->
+          new Wallet(
+              rs.getObject("id", UUID.class),
+              rs.getObject("owner_id", UUID.class),
+              rs.getInt("slot"),
+              rs.getString("wallet_number"),
+              rs.getObject("ledger_account_id", UUID.class),
+              rs.getString("currency"),
+              WalletStatus.valueOf(rs.getString("status")),
+              rs.getObject("created_at", OffsetDateTime.class).toInstant());
+
+  private final JdbcClient jdbc;
+
+  WalletRepository(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  List<Integer> usedSlots(UUID ownerId) {
+    return jdbc.sql("SELECT slot FROM wallets WHERE owner_id = :ownerId")
+        .param("ownerId", ownerId)
+        .query(Integer.class)
+        .list();
+  }
+
+  /**
+   * Inserts the wallet, or returns empty if the slot (taken by a concurrent request) or the number
+   * (random collision) is already used. ON CONFLICT DO NOTHING keeps the transaction usable, so the
+   * caller can simply try again.
+   */
+  Optional<Wallet> insertIfFree(UUID ownerId, int slot, String walletNumber, UUID ledgerAccountId) {
+    return jdbc.sql(
+            """
+            INSERT INTO wallets (owner_id, slot, wallet_number, ledger_account_id)
+            VALUES (:ownerId, :slot, :walletNumber, :ledgerAccountId)
+            ON CONFLICT DO NOTHING
+            RETURNING %s\
+            """
+                .formatted(COLUMNS))
+        .param("ownerId", ownerId)
+        .param("slot", slot)
+        .param("walletNumber", walletNumber)
+        .param("ledgerAccountId", ledgerAccountId)
+        .query(WALLET)
+        .optional();
+  }
+
+  Optional<Wallet> findByIdAndOwnerId(UUID id, UUID ownerId) {
+    return jdbc.sql("SELECT " + COLUMNS + " FROM wallets WHERE id = :id AND owner_id = :ownerId")
+        .param("id", id)
+        .param("ownerId", ownerId)
+        .query(WALLET)
+        .optional();
+  }
+
+  List<Wallet> findAllByOwnerId(UUID ownerId) {
+    return jdbc.sql(
+            "SELECT " + COLUMNS + " FROM wallets WHERE owner_id = :ownerId ORDER BY created_at, id")
+        .param("ownerId", ownerId)
+        .query(WALLET)
+        .list();
+  }
+}

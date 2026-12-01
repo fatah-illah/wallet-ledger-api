@@ -4,7 +4,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -58,6 +61,19 @@ class LedgerRepository {
         .param("id", id)
         .query(ACCOUNT)
         .optional();
+  }
+
+  Map<UUID, Long> findBalances(Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    var balances = new HashMap<UUID, Long>();
+    jdbc.sql("SELECT id, balance FROM ledger_accounts WHERE id IN (:ids)")
+        .param("ids", ids)
+        .query(rs -> {
+          balances.put(rs.getObject("id", UUID.class), rs.getLong("balance"));
+        });
+    return balances;
   }
 
   Optional<LedgerAccount> findAccountByCode(String code) {

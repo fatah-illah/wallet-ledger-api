@@ -107,7 +107,9 @@ class AppDatabaseRoleIntegrationTest {
             "ledger_entries:INSERT",
             "ledger_entries:SELECT",
             "users:INSERT",
-            "users:SELECT");
+            "users:SELECT",
+            "wallets:INSERT",
+            "wallets:SELECT");
   }
 
   @Test

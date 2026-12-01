@@ -1,5 +1,7 @@
 package io.github.fatahillah.walletledger.ledger;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,12 @@ public class LedgerAccountService {
     return ledger
         .findAccount(accountId)
         .orElseThrow(() -> new LedgerException("Ledger account " + accountId + " does not exist"));
+  }
+
+  /** Current balances of the given accounts in one query; unknown ids are simply absent. */
+  @Transactional(readOnly = true)
+  public Map<UUID, Long> balances(Collection<UUID> accountIds) {
+    return ledger.findBalances(accountIds);
   }
 
   @Transactional(readOnly = true)
