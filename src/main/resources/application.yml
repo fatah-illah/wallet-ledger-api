@@ -1,6 +1,19 @@
 spring:
   application:
     name: wallet-ledger-api
+  # Local dev convenience: read key=value pairs from .env if present (git-ignored).
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:walletledger}
+    username: ${POSTGRES_USER:walletledger}
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
 
 management:
   endpoints:

@@ -28,8 +28,9 @@ No live hosting: `docker compose up --build` runs everything locally.
      version tag (or commit SHA with a version comment)
    - Docker images: registry API, e.g. `hub.docker.com/v2/repositories/library/<image>/tags/<tag>`
 6. **One Postgres image tag everywhere.** docker compose, Testcontainers and CI all use the same
-   tag. It is defined once (`postgres.image` Maven property, passed to tests as a system property)
-   and compose references the same value; a test asserts they match.
+   tag. It is written once, in `compose.yaml`. Testcontainers reads it from there
+   (`support/PostgresImage`). Tests check that the tag is an exact version, not just a major, and
+   that the running server version matches it.
 
 ## 2. Pinned versions (verified 2026-12-01)
 

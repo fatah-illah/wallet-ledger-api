@@ -1,0 +1,24 @@
+# Local development stack. Secrets come from .env (git-ignored); see .env.example.
+# The postgres image tag below is the single source of truth: Testcontainers reads it from this
+# file, so tests and local runs always use the same image.
+name: wallet-ledger-api
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-walletledger}
+      POSTGRES_USER: ${POSTGRES_USER:-walletledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
