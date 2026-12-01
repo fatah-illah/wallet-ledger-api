@@ -43,8 +43,8 @@ No live hosting: `docker compose up --build` runs everything locally.
 | Maven Wrapper | 3.3.4 (`only-script`) | Pins Maven 3.10.2 with `distributionSha256Sum` (checked against the official `.sha512`) |
 | Spotless Maven plugin | 3.12.0 | google-java-format 2.0.0; `spotless:check` is bound to `verify` |
 | PostgreSQL | **`postgres:18.7-alpine`** | Tag verified on Docker Hub. 19.0 was skipped because it is too new (released 2026-11-16) |
-| JDK build image | `eclipse-temurin:21-jdk` | Tag verified |
-| JRE runtime image | `eclipse-temurin:21-jre` | Tag verified |
+| JDK build image | `eclipse-temurin:21.0.13_9-jdk-noble` | Exact tag verified on Docker Hub (instead of the moving `21-jdk` tag) |
+| JRE runtime image | `eclipse-temurin:21.0.13_9-jre-noble` | Exact tag verified on Docker Hub (instead of the moving `21-jre` tag) |
 | GitHub Actions | verified in Step 4 | exact tags checked with `git ls-remote` |
 
 ### Why Maven over Gradle
@@ -134,7 +134,7 @@ GET  /api/v1/admin/reconciliation
   tests.
 - **CI (GitHub Actions):** `./mvnw verify` (Testcontainers), JaCoCo report, Spotless check,
   `docker build` (no push), and the private-key scan.
-- **Docker:** multi-stage build (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), Spring Boot
+- **Docker:** multi-stage build (Temurin 21 JDK → JRE, exact tags in Section 2), Spring Boot
   layered jar, non-root user, healthcheck. Compose starts the app only after Postgres is healthy.
   The app is on `:8080`.
 - **Demo:** migrations contain no demo data. `docs/demo.http` and `scripts/demo.sh` walk through
