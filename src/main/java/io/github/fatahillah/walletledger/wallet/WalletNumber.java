@@ -8,13 +8,13 @@ import java.util.random.RandomGenerator;
  * destination can be rejected before any lookup. Numbers are random, not sequential, so they don't
  * reveal how many wallets exist.
  */
-final class WalletNumber {
+public final class WalletNumber {
 
-  static final int LENGTH = 10;
+  public static final int LENGTH = 10;
 
   private WalletNumber() {}
 
-  static String generate(RandomGenerator random) {
+  public static String generate(RandomGenerator random) {
     var digits = new StringBuilder(LENGTH);
     digits.append(1 + random.nextInt(9));
     for (int i = 1; i < LENGTH - 1; i++) {
@@ -23,7 +23,7 @@ final class WalletNumber {
     return digits.append(checkDigit(digits)).toString();
   }
 
-  static boolean isValid(String number) {
+  public static boolean isValid(String number) {
     if (number.length() != LENGTH || number.charAt(0) == '0') {
       return false;
     }

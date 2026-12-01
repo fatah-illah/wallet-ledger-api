@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.fatahillah.walletledger.common.security.JwtConfig;
 import io.github.fatahillah.walletledger.common.security.SecurityConfig;
+import io.github.fatahillah.walletledger.common.web.JsonConfig;
 import io.github.fatahillah.walletledger.common.web.RequestIdFilter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -34,7 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Every error type must come back as application/problem+json with a stable code. */
 @WebMvcTest(controllers = ErrorHandlingWebTest.TestController.class)
-@Import({ErrorHandlingWebTest.TestController.class, SecurityConfig.class, JwtConfig.class})
+@Import({
+  ErrorHandlingWebTest.TestController.class,
+  SecurityConfig.class,
+  JwtConfig.class,
+  JsonConfig.class
+})
 @ExtendWith(OutputCaptureExtension.class)
 @WithMockUser // past security, so each test reaches the controller and its error path
 class ErrorHandlingWebTest {
@@ -97,7 +103,13 @@ class ErrorHandlingWebTest {
         Arguments.of("{\"amount\":99999999999999999999}", "Field 'amount' is out of range"),
         Arguments.of("{\"ref\":\"nope\"}", "Field 'ref' must be a UUID"),
         Arguments.of("{\"color\":\"PURPLE\"}", "Field 'color' must be one of: RED, GREEN"),
+        // Strict strings: numbers and booleans are not turned into text.
+        Arguments.of("{\"note\":42}", "Field 'note' must be a string"),
+        Arguments.of("{\"note\":1.5}", "Field 'note' must be a string"),
+        Arguments.of("{\"note\":true}", "Field 'note' must be a string"),
         Arguments.of("{\"note\":{\"a\":1}}", "Field 'note' must be a string"),
+        Arguments.of("{\"ref\":42}", "Field 'ref' must be a UUID"),
+        Arguments.of("{\"color\":1}", "Field 'color' must be one of: RED, GREEN"),
         Arguments.of(
             "{\"lines\":[{\"amount\":1},{\"amount\":\"x\"}]}",
             "Field 'lines[1].amount' must be a whole number"),

@@ -68,6 +68,21 @@ public class WalletService {
     return wallets.findByIdAndOwnerId(walletId, ownerId).orElseThrow(ApiException::notFound);
   }
 
+  /** Destination lookup by public number (any owner). For transfers only; never returned as-is. */
+  @Transactional(readOnly = true)
+  public Optional<Wallet> findByWalletNumber(String walletNumber) {
+    return wallets.findByWalletNumber(walletNumber);
+  }
+
+  /**
+   * Share-locks both wallets of a transfer, in ascending id order, for the rest of the current
+   * transaction, and returns their state as of the lock (so a just-committed freeze is seen).
+   */
+  @Transactional
+  public List<Wallet> lockForTransfer(UUID first, UUID second) {
+    return wallets.lockShared(List.of(first, second));
+  }
+
   private int lowestFreeSlot(UUID ownerId) {
     var used = new HashSet<>(wallets.usedSlots(ownerId));
     for (int slot = 1; slot <= MAX_WALLETS_PER_USER; slot++) {

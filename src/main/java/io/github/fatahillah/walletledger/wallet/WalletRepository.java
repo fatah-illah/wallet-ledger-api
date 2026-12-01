@@ -73,6 +73,30 @@ class WalletRepository {
         .optional();
   }
 
+  /**
+   * The one lookup without an owner: a transfer addresses its destination by public number. The
+   * result is only used internally (its owner and id are never returned to the sender).
+   */
+  Optional<Wallet> findByWalletNumber(String walletNumber) {
+    return jdbc.sql("SELECT " + COLUMNS + " FROM wallets WHERE wallet_number = :number")
+        .param("number", walletNumber)
+        .query(WALLET)
+        .optional();
+  }
+
+  /**
+   * Share-locks the given wallets until the transaction ends and returns their current state. The
+   * rows are locked in ascending id order (the lock is taken on each row as the sorted rows are
+   * read), the same order every transfer uses. FOR SHARE: transfers don't block each other here,
+   * but a freeze (an UPDATE of status) waits for them, and they wait for it.
+   */
+  List<Wallet> lockShared(List<UUID> ids) {
+    return jdbc.sql("SELECT " + COLUMNS + " FROM wallets WHERE id IN (:ids) ORDER BY id FOR SHARE")
+        .param("ids", ids)
+        .query(WALLET)
+        .list();
+  }
+
   List<Wallet> findAllByOwnerId(UUID ownerId) {
     return jdbc.sql(
             "SELECT " + COLUMNS + " FROM wallets WHERE owner_id = :ownerId ORDER BY created_at, id")

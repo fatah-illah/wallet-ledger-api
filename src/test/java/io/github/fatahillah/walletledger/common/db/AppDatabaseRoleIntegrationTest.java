@@ -106,10 +106,37 @@ class AppDatabaseRoleIntegrationTest {
             "ledger_accounts:SELECT",
             "ledger_entries:INSERT",
             "ledger_entries:SELECT",
+            "transfers:INSERT",
+            "transfers:SELECT",
             "users:INSERT",
             "users:SELECT",
             "wallets:INSERT",
             "wallets:SELECT");
+  }
+
+  @Test
+  void theOnlyUpdatePrivilegeIsWalletStatus() {
+    var columns =
+        owner
+            .jdbc()
+            .queryForList(
+                """
+                SELECT c.table_name || '.' || c.column_name
+                FROM information_schema.columns c
+                WHERE c.table_schema = 'public'
+                  AND has_column_privilege(?, c.table_name, c.column_name, 'UPDATE')
+                ORDER BY 1\
+                """,
+                String.class,
+                TestcontainersConfiguration.APP_DB_USER);
+    assertThat(columns).containsExactly("wallets.status");
+
+    assertDenied(
+        () -> app.update("UPDATE wallets SET owner_id = owner_id"),
+        "permission denied for table wallets");
+    assertDenied(
+        () -> app.update("UPDATE transfers SET amount = 1"),
+        "permission denied for table transfers");
   }
 
   @Test

@@ -17,6 +17,9 @@ public enum ErrorCode {
   INSUFFICIENT_FUNDS(HttpStatus.UNPROCESSABLE_CONTENT, "Insufficient funds"),
   WALLET_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Wallet limit reached"),
   AMOUNT_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "Amount limit exceeded"),
+  RECIPIENT_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Recipient not found"),
+  SAME_WALLET(HttpStatus.UNPROCESSABLE_CONTENT, "Same wallet"),
+  WALLET_FROZEN(HttpStatus.UNPROCESSABLE_CONTENT, "Wallet frozen"),
   METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
   UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
