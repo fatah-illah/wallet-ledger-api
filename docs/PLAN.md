@@ -1,0 +1,167 @@
+# wallet-ledger-api — Plan
+
+A Java 21 + Spring Boot wallet/ledger REST API. Demonstrates patterns used in banking/fintech
+backends: JWT-authenticated users, IDR wallets, top-ups and transfers posted to a double-entry
+ledger, idempotent money endpoints, safe concurrent transfers, and cursor-paginated history.
+
+No live hosting: `docker compose up --build` runs everything locally.
+
+---
+
+## 1. Working rules
+
+1. **Small numbered steps.** One step at a time (Section 7). Each step ends with `./mvnw verify`
+   green plus manual verify commands, then work stops for review.
+2. **The author does all git work.** Tooling never runs `git add/commit/push` and never adds
+   `Co-Authored-By` lines.
+4. **Secrets never in the repo.**
+   - The RS256 private key, admin password and DB password come from environment variables.
+   - For local dev only, a missing JWT key pair is generated in memory at startup (and a warning is
+     logged). Startup fails if the admin password is not set.
+   - `.env` is git-ignored; only `.env.example` with **blank values** is committed.
+   - CI has a secret-scan job that **fails if any tracked file contains `BEGIN PRIVATE KEY`**
+     (also `BEGIN RSA PRIVATE KEY` / `BEGIN EC PRIVATE KEY`).
+5. **Verify exact versions before pinning.** Before pinning any dependency, Maven plugin, GitHub
+   Action or Docker image, confirm that **exact tag/version exists** — not just the major:
+   - Maven artifacts: `repo1.maven.org/.../maven-metadata.xml`
+   - GitHub Actions: `git ls-remote --tags https://github.com/<owner>/<action>`; pin by full
+     version tag (or commit SHA with a version comment)
+   - Docker images: registry API, e.g. `hub.docker.com/v2/repositories/library/<image>/tags/<tag>`
+6. **One Postgres image tag everywhere.** docker compose, Testcontainers and CI all use the same
+   tag. It is defined once (`postgres.image` Maven property, passed to tests as a system property)
+   and compose references the same value; a test asserts they match.
+
+## 2. Pinned versions (verified 2026-12-01)
+
+| Component | Version | Notes |
+|---|---|---|
+| Java | 21 | Local JDK 21.0.13 |
+| Spring Boot | **4.2.0** (released 2026-11-19) | 4.2 open-source support until **2027-12-31**. Fallback **4.1.3** (supported to 2027-07-31) only if springdoc does not work with 4.2.0 — decision recorded in the README. 3.5.x was rejected: its open-source support ended 2026-06-30. 4.0.x was rejected: support ends 2026-12-31. |
+| Build tool | **Maven 3.10.2** via `mvnw` | Maven 4 is still a release candidate (rc-7) |
+| springdoc-openapi | 3.2.x (latest 3.2.1) | Compatibility with Boot 4.2.0 is checked in Step 1 |
+| PostgreSQL | **`postgres:18.7-alpine`** | Tag verified on Docker Hub. 19.0 was skipped because it is too new (released 2026-11-16) |
+| JDK build image | `eclipse-temurin:21-jdk` | Tag verified |
+| JRE runtime image | `eclipse-temurin:21-jre` | Tag verified |
+| GitHub Actions | verified in Step 4 | exact tags checked with `git ls-remote` |
+
+### Why Maven over Gradle
+Maven is the most common build tool for Spring services in banking and fintech, and a `pom.xml`
+is familiar to most Java developers. Builds are declarative and reproducible, and CI caching is simple. Gradle's
+build speed doesn't matter for a single-module project.
+
+### Spring Boot 4.x specifics the code must follow
+- Spring Framework 7, Spring Security 7, Hibernate 7, Jakarta EE 11.
+- Smaller per-feature starters: `spring-boot-starter-webmvc`, `spring-boot-starter-flyway`
+  (adding `flyway-core` alone does not turn Flyway on), plus per-feature test starters.
+- Jackson 3 (`tools.jackson.*`).
+- springdoc-openapi 3.x; Testcontainers 2.x with `@ServiceConnection`.
+- JSpecify null-safety (`@NullMarked` per package).
+- Virtual threads stay off: with `FOR UPDATE` locking, the DB connection pool is the bottleneck.
+
+## 3. Domain decisions
+
+| # | Decision |
+|---|---|
+| Currency | IDR only. Amounts are `BIGINT` whole rupiah. Each wallet has a `currency` column fixed to `IDR`. |
+| Wallets | Up to **5 per user**. Each has a public 10-digit `wallet_number` and a status of `ACTIVE` or `FROZEN`. |
+| Wallet vs ledger | `wallets` (product: owner, number, status) are separate from `ledger_accounts`; each wallet points to exactly one ledger account. System accounts have no wallet. |
+| Top-up source | System account `SYS_TOPUP_CLEARING`, allowed to go negative. There is no payment gateway. |
+| Ledger | `journal_transactions` + `ledger_entries` (debit/credit rows). Every journal sums to 0. Entries are **append-only**, enforced by a DB trigger. `ledger_accounts.balance` is a stored balance updated in the same DB transaction. The ledger never references users. |
+| Reconciliation | Each account's stored balance = the sum of its entries, **and** the sum of all balances = 0. Exposed to admins at `GET /admin/reconciliation`, and run by tests after the concurrency suite. |
+| Locking | Pessimistic `SELECT … FOR UPDATE` on both ledger accounts, **always locked in ascending id order** so transfers can't deadlock. |
+| Idempotency | `Idempotency-Key` header required on top-up and transfer. Keys are scoped per user. The server stores the key with a request hash and the saved response, written **in the same DB transaction** as the money movement. Same key + same body → return the saved response; different body → `422`; first request still running → `409`; keys expire after 24 hours. |
+| Business rules | Amount > 0; a single transfer ≤ 50,000,000 IDR (configurable); `422 INSUFFICIENT_FUNDS`; transfers to the same wallet are rejected; frozen wallets can't send or receive. No daily limits, no fees. |
+| IDs | UUIDv7. |
+
+## 4. Security & ownership
+
+- Register and login return an **RS256 access JWT valid for 15 minutes**, issued and validated by
+  Spring Security's OAuth2 resource-server support (no hand-written filter). No refresh tokens;
+  they are listed as future work.
+- Roles: `USER` and `ADMIN`. The admin user is created at startup from env vars.
+- **Ownership rule.** A user can only read or use their own resources:
+  - `GET /wallets/{id}`, `POST /wallets/{id}/top-ups`, `GET /wallets/{id}/transactions`: caller
+    must own the wallet.
+  - `POST /transfers`: caller must own the **source** wallet. The destination is addressed by
+    `toWalletNumber`.
+  - `GET /transfers/{id}`: caller must own the **source or destination** wallet. The recipient's
+    view shows only the sender's wallet number and the note, never the sender's wallet id or
+    balance.
+- Resources the caller doesn't own return **`404 RESOURCE_NOT_FOUND`**, **not 403**. The body
+  is identical to the one for an id that doesn't exist, so ids can't be probed.
+  Queries always filter by owner (`findByIdAndOwnerId`). The code never loads the row first and
+  then checks the owner.
+- Admins get **no** bypass on user endpoints. Admin powers exist only under `/api/v1/admin/**`.
+- **Ownership integration tests** (required for every endpoint above): user B calls with user A's
+  id → 404, with a body that matches the 404 for a random UUID. For money endpoints, the test also
+  asserts that no ledger entries or idempotency rows were written. Transfer visibility is tested for
+  both sender and recipient.
+
+## 5. API
+
+```
+POST /api/v1/auth/register        POST /api/v1/auth/login
+GET  /api/v1/me
+POST /api/v1/wallets              GET  /api/v1/wallets
+GET  /api/v1/wallets/{id}
+POST /api/v1/wallets/{id}/top-ups          (Idempotency-Key)
+POST /api/v1/transfers                     (Idempotency-Key)  {fromWalletId, toWalletNumber, amount, note}
+GET  /api/v1/transfers/{id}
+GET  /api/v1/wallets/{id}/transactions?cursor=&limit=&type=&from=&to=
+POST /api/v1/admin/wallets/{id}/freeze     POST /api/v1/admin/wallets/{id}/unfreeze
+GET  /api/v1/admin/reconciliation
+```
+
+- History uses **cursor pagination** on `(created_at, id)`, newest first, with a `type` filter
+  (`TOPUP` / `TRANSFER_IN` / `TRANSFER_OUT`) and a date range.
+- Errors use RFC 9457 `ProblemDetail` with a stable `code` field.
+- OpenAPI/Swagger UI at `/swagger-ui.html`, with a bearer security scheme.
+
+## 6. Engineering
+
+- **Structure:** packages by feature (`auth`, `wallet`, `ledger`, `transfer`, `idempotency`,
+  `common`), each with its own controller, service and repository. Spring Data JPA; Flyway owns
+  the schema (`ddl-auto=validate`).
+- **Observability:** Actuator `health` and `info` only; Spring Boot structured JSON logs;
+  `X-Request-Id` added to every log line (MDC) and echoed in the response.
+- **Tests:** written in the same step as the code. Unit tests for the posting rules; Testcontainers
+  integration tests with one shared container. Separate steps for the concurrency and idempotency
+  tests.
+- **CI (GitHub Actions):** `./mvnw verify` (Testcontainers), JaCoCo report, Spotless check,
+  `docker build` (no push), and the private-key scan.
+- **Docker:** multi-stage build (`eclipse-temurin:21-jdk` → `eclipse-temurin:21-jre`), Spring Boot
+  layered jar, non-root user, healthcheck. Compose starts the app only after Postgres is healthy.
+  The app is on `:8080`.
+- **Demo:** migrations contain no demo data. `docs/demo.http` and `scripts/demo.sh` walk through
+  register → wallets → top-up → transfer → repeat the transfer with the same key → history.
+- **Language:** English everywhere.
+
+## 7. Steps
+
+Each step is done when `./mvnw verify` passes (from Step 1 on) and its manual checks pass. Then
+work stops for review and the author's commit.
+
+| # | Step | Key verification |
+|---|---|---|
+| 0 | `docs/PLAN.md` + `.gitignore` | Read the plan; `git status` shows `.idea/` is ignored |
+| 1 | Maven skeleton: Boot 4.2.0, Java 21, `mvnw` pinned to 3.10.2, Spotless, springdoc compatibility check, `/actuator/health` | `./mvnw -v`, `./mvnw verify`, `curl :8080/actuator/health` |
+| 2 | Postgres `18.7-alpine` in compose, Flyway setup, Testcontainers base test (`@ServiceConnection`), same-image-tag check; `.env.example` | `docker compose up -d postgres`, Flyway history table exists, tests green |
+| 3 | Dockerfile + app service in compose | `docker compose up --build` → health UP; container runs as non-root |
+| 4 | GitHub Actions: verify + JaCoCo + Spotless + docker build + private-key scan (action tags verified) | Push a branch → green; a test file containing `BEGIN PRIVATE KEY` → red |
+| 5 | Error handling (`ProblemDetail` + codes), `X-Request-Id`, JSON logs | curl an unknown route → ProblemDetail body + request id header |
+| 6 | Users, register/login, RS256 JWT (key from env or generated for dev), roles, admin from env | Register/login via curl; `/me` returns 401 without a token and 200 with one |
+| 7 | Ledger core: accounts, journals, append-only trigger, posting service (journal must sum to 0), system clearing account | Unit + integration tests; `UPDATE ledger_entries` fails in psql |
+| 8 | Wallets: create/list/get, wallet number, max 5, **ownership 404 tests** | 6th wallet rejected; B gets 404 on A's wallet |
+| 9 | Top-up posting + ownership tests | Balance changes; journal sums to 0; B can't top up A's wallet |
+| 10 | Transfers: ordered `FOR UPDATE`, business rules, `GET /transfers/{id}`, sender/recipient visibility tests | Insufficient funds → 422; a third user gets 404 |
+| 11 | Concurrency test (50 parallel A↔B transfers) + admin reconciliation endpoint | No deadlocks, no negative balance, reconciliation OK |
+| 12 | Admin freeze/unfreeze + rules | Frozen wallet can't send or receive; non-admin gets 403 on `/admin/**` |
+| 13 | Idempotency keys (top-up + transfer), concurrent retry tests | Same key twice → one journal; changed body → 422; key still running → 409 |
+| 14 | History: cursor pagination + filters + ownership tests | Page through with no duplicates/gaps while new transfers arrive |
+| 15 | OpenAPI polish: bearer auth, examples, error schemas | Swagger UI "Authorize" → call endpoints |
+| 16 | `docs/demo.http`, `scripts/demo.sh`, README (run, architecture diagram, design decisions) | Fresh clone → `cp .env.example .env` → `docker compose up --build` → `scripts/demo.sh` passes |
+
+## 8. Out of scope / future work
+
+Refresh tokens and logout, multi-currency, fees and daily limits, payment-gateway top-ups,
+withdrawals, live hosting, Prometheus/Grafana, Maven 4, PostgreSQL 19.

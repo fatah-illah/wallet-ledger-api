@@ -1,0 +1,23 @@
+# Build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets — never commit. Only .env.example (blank values) is tracked.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
