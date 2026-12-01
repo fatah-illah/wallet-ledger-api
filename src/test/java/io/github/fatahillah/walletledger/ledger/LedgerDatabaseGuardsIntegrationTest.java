@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.fatahillah.walletledger.support.IntegrationTest;
+import io.github.fatahillah.walletledger.support.OwnerDatabase;
 import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -11,11 +12,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The ledger rules hold even when application code is bypassed: every statement here is raw SQL
- * that a buggy service (or a person in psql) could run.
+ * The ledger rules hold even when application code is bypassed: every statement here is raw SQL run
+ * as the database OWNER, the most privileged role short of disabling the triggers. The app's own
+ * role can't even attempt most of these (see AppDatabaseRoleIntegrationTest).
  */
 @IntegrationTest
 class LedgerDatabaseGuardsIntegrationTest {
@@ -23,15 +24,16 @@ class LedgerDatabaseGuardsIntegrationTest {
   @Autowired PostingService posting;
   @Autowired LedgerAccountService accounts;
   @Autowired ReconciliationService reconciliation;
-  @Autowired JdbcTemplate jdbc;
-  @Autowired TransactionTemplate transactions;
+  @Autowired OwnerDatabase owner;
 
+  JdbcTemplate jdbc;
   UUID clearing;
   UUID wallet;
   Journal topUp;
 
   @BeforeEach
   void setUp() {
+    jdbc = owner.jdbc();
     clearing = accounts.get(SystemAccount.TOPUP_CLEARING).id();
     wallet = accounts.openWalletAccount().id();
     topUp =
@@ -172,7 +174,7 @@ class LedgerDatabaseGuardsIntegrationTest {
   }
 
   private void inTransaction(Runnable work) {
-    transactions.executeWithoutResult(status -> work.run());
+    owner.inTransaction(ownerJdbc -> work.run());
   }
 
   private UUID insertJournal(String description) {

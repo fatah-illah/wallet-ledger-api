@@ -15,7 +15,8 @@ No live hosting: `docker compose up --build` runs everything locally.
 2. **The author does all git work.** Tooling never runs `git add/commit/push` and never adds
    `Co-Authored-By` lines.
 4. **Secrets never in the repo.**
-   - The RS256 private key, admin password and DB password come from environment variables.
+   - The RS256 private key, admin password and both DB passwords (owner for migrations,
+     least-privilege role for the app) come from environment variables.
    - For local dev only, a missing JWT key pair is generated in memory at startup (and a warning is
      logged). Startup fails if the admin password is not set.
    - `.env` is git-ignored; only `.env.example` with **blank values** is committed.
@@ -77,7 +78,8 @@ build speed doesn't matter for a single-module project.
 | Balance | **Stored balance** in `ledger_accounts.balance`, not `SUM(entries)` on every read. Why: reading a balance stays O(1) as history grows, and the account row is the natural target for the `FOR UPDATE` lock the funds check needs. The cost of a stored balance is that it can drift, so: (1) it is **written only by a DB trigger** on entry insert, in the same transaction; (2) a direct `UPDATE` of the balance is rejected; (3) a CHECK keeps non-system accounts ≥ 0, a backstop to the service's `INSUFFICIENT_FUNDS` check; (4) reconciliation recomputes every balance from the entries. |
 | Reconciliation | `ReconciliationService` (one REPEATABLE READ snapshot) checks that each account's stored balance = the sum of its entries, that the sum of all balances = 0, and that every journal sums to 0 with ≥ 2 entries. Exposed to admins at `GET /admin/reconciliation` (Step 11), and run by tests after the concurrency suite. |
 | Ledger access | Plain SQL (`JdbcClient`) in the `ledger` package, not JPA: every statement is visible, and no persistence context can cache a balance that the trigger has already changed. |
-| Locking | Pessimistic `SELECT … FOR UPDATE` on both ledger accounts, **always locked in ascending id order** so transfers can't deadlock. |
+| Database roles | **Two roles.** Flyway migrates as the **owner** (`POSTGRES_USER`/`POSTGRES_PASSWORD`, `spring.flyway.user`). The app connects as a **least-privilege role** (`POSTGRES_APP_USER`, default `walletledger_app`, with `POSTGRES_APP_PASSWORD`), created by `V4__app_role.sql`: no superuser, `CREATEROLE`, `CREATEDB`, replication or `BYPASSRLS`; owns nothing; not a member of the owner role. It gets only `SELECT, INSERT` on `users` and the ledger tables, and no `UPDATE`/`DELETE`/`TRUNCATE` anywhere. So it cannot `ALTER TABLE … DISABLE TRIGGER`, drop triggers, `SET session_replication_role`, create tables or temp tables, or read the Flyway history. The two writes the ledger itself needs run with the owner's rights through `SECURITY DEFINER` functions with a pinned `search_path`: the balance trigger, and `ledger_lock_account(id)`, because `SELECT … FOR UPDATE` would otherwise need `UPDATE`. The migration creates the role `NOLOGIN`. Secrets never go in migrations, so a Flyway `afterMigrate` callback sets `LOGIN` and the password from the environment at every startup; PostgreSQL quotes both values via `format('%I', '%L')`. Startup fails if the app password is blank or the app user equals the owner. **Rule:** every later migration that adds a table also grants the app only what it needs on it. |
+| Locking | Pessimistic row locks on every ledger account in a journal, **always taken in ascending id order** (PostgreSQL's `uuid` order, `JournalRules.LOCK_ORDER`) so concurrent postings can't deadlock. The app role has no `UPDATE`, so it can't run `SELECT … FOR UPDATE` itself. Instead `PostingService` calls **`ledger_lock_account(id)`** (V4) once per account, in that order. This is a `SECURITY DEFINER` SQL function with a pinned `search_path` that runs `SELECT … FOR UPDATE` as the owner. Its row lock belongs to the caller's transaction, so it is released at COMMIT/ROLLBACK like any other. Only the app role may `EXECUTE` it. Transfers (Step 10) add no locking code of their own: they post through `PostingService`, so the same function and the same order apply to top-ups, transfers and reversals. **Rejected alternatives:** a column-level `GRANT UPDATE (…)` would let the app write that column (it would only be stopped by a trigger), which undoes "no `UPDATE` on the ledger". Advisory locks aren't tied to rows: every writer must remember to take them, the 64-bit key would have to be hashed from the uuid (collisions), and raw SQL would skip them. A `SECURITY DEFINER` function for the whole posting would move the business rules and the `INSUFFICIENT_FUNDS` handling into PL/pgSQL. |
 | Idempotency | `Idempotency-Key` header required on top-up and transfer. Keys are scoped per user. The server stores the key with a request hash and the saved response, written **in the same DB transaction** as the money movement. Same key + same body → return the saved response; different body → `422`; first request still running → `409`; keys expire after 24 hours. |
 | Business rules | Amount > 0; a single transfer ≤ 50,000,000 IDR (configurable); `422 INSUFFICIENT_FUNDS`; transfers to the same wallet are rejected; frozen wallets can't send or receive. No daily limits, no fees. |
 | IDs | UUIDv7. |
@@ -180,7 +182,7 @@ work stops for review and the author's commit.
 | 7 | Ledger core: accounts, journals, append-only trigger, posting service (journal must sum to 0), system clearing account | Unit + integration tests; `UPDATE ledger_entries` fails in psql |
 | 8 | Wallets: create/list/get, wallet number, max 5, **ownership 404 tests** | 6th wallet rejected; B gets 404 on A's wallet |
 | 9 | Top-up posting + ownership tests | Balance changes; journal sums to 0; B can't top up A's wallet |
-| 10 | Transfers: ordered `FOR UPDATE`, business rules, `GET /transfers/{id}`, sender/recipient visibility tests | Insufficient funds → 422; a third user gets 404 |
+| 10 | Transfers via `PostingService` (ordered row locks through `ledger_lock_account`, see Locking), business rules, `GET /transfers/{id}`, sender/recipient visibility tests | Insufficient funds → 422; a third user gets 404 |
 | 11 | Concurrency test (50 parallel A↔B transfers) + admin reconciliation endpoint | No deadlocks, no negative balance, reconciliation OK |
 | 12 | Admin freeze/unfreeze + rules | Frozen wallet can't send or receive; non-admin gets 403 on `/admin/**` |
 | 13 | Idempotency keys (top-up + transfer), concurrent retry tests | Same key twice → one journal; changed body → 422; key still running → 409 |
@@ -192,7 +194,3 @@ work stops for review and the author's commit.
 
 Refresh tokens and logout, multi-currency, fees and daily limits, payment-gateway top-ups,
 withdrawals, live hosting, Prometheus/Grafana, Maven 4, PostgreSQL 19.
-
-Known limitation: the app connects as the database owner (the role Flyway also uses), and an owner
-can disable the ledger triggers. In production, the app would use a separate role with only
-`SELECT`/`INSERT` on the ledger tables, and migrations would run as the owner.

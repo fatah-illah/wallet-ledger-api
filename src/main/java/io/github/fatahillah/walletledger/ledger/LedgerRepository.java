@@ -67,9 +67,13 @@ class LedgerRepository {
         .optional();
   }
 
-  /** Row lock held until the transaction ends; the returned balance is the current one. */
+  /**
+   * Row lock held until the transaction ends; the returned balance is the current one. Goes through
+   * {@code ledger_lock_account} (V4) because the app role has no UPDATE privilege, which a plain
+   * {@code SELECT ... FOR UPDATE} would need.
+   */
   Optional<LedgerAccount> lockAccount(UUID id) {
-    return jdbc.sql("SELECT " + ACCOUNT_COLUMNS + " FROM ledger_accounts WHERE id = :id FOR UPDATE")
+    return jdbc.sql("SELECT " + ACCOUNT_COLUMNS + " FROM ledger_lock_account(:id)")
         .param("id", id)
         .query(ACCOUNT)
         .optional();

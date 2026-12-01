@@ -7,12 +7,12 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.github.fatahillah.walletledger.common.error.ApiException;
 import io.github.fatahillah.walletledger.common.error.ErrorCode;
 import io.github.fatahillah.walletledger.support.IntegrationTest;
+import io.github.fatahillah.walletledger.support.OwnerDatabase;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
 class PostingServiceIntegrationTest {
@@ -22,7 +22,7 @@ class PostingServiceIntegrationTest {
   @Autowired ReconciliationService reconciliation;
   @Autowired LedgerRepository repository;
   @Autowired JdbcTemplate jdbc;
-  @Autowired TransactionTemplate transactions;
+  @Autowired OwnerDatabase owner;
 
   @Test
   void systemClearingAccountExistsAndMayGoNegative() {
@@ -196,23 +196,31 @@ class PostingServiceIntegrationTest {
   void reconciliationDetectsAStoredBalanceThatDriftedFromItsEntries() {
     LedgerAccount wallet = funded(1_000);
 
-    // Simulate corruption the database normally forbids: switch the guard off inside a
-    // transaction that is rolled back afterwards, so nothing persists.
-    transactions.executeWithoutResult(status -> {
-      jdbc.execute("ALTER TABLE ledger_accounts DISABLE TRIGGER ledger_accounts_guard");
-      jdbc.update("UPDATE ledger_accounts SET balance = balance + 1 WHERE id = ?", wallet.id());
-
+    // Simulate corruption only the owner role can cause (the app role can't disable triggers),
+    // then undo it so the shared database stays consistent for the other tests.
+    shiftStoredBalance(wallet.id(), 1);
+    try {
       ReconciliationReport report = reconciliation.run();
 
       assertThat(report.balanced()).isFalse();
       assertThat(report.mismatchedAccounts())
           .containsExactly(new ReconciliationReport.AccountMismatch(wallet.id(), 1_001, 1_000));
       assertThat(report.totalBalance()).isEqualTo(1);
-      status.setRollbackOnly();
-    });
+    } finally {
+      shiftStoredBalance(wallet.id(), -1);
+    }
 
     assertThat(balance(wallet.id())).isEqualTo(1_000);
     assertThat(reconciliation.run().balanced()).isTrue();
+  }
+
+  private void shiftStoredBalance(UUID accountId, long delta) {
+    owner.inTransaction(ownerJdbc -> {
+      ownerJdbc.execute("ALTER TABLE ledger_accounts DISABLE TRIGGER ledger_accounts_guard");
+      ownerJdbc.update(
+          "UPDATE ledger_accounts SET balance = balance + ? WHERE id = ?", delta, accountId);
+      ownerJdbc.execute("ALTER TABLE ledger_accounts ENABLE TRIGGER ledger_accounts_guard");
+    });
   }
 
   private LedgerAccount funded(long amount) {

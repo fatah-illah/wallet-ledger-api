@@ -6,14 +6,21 @@ spring:
     import: optional:file:.env[.properties]
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:walletledger}
-    username: ${POSTGRES_USER:walletledger}
-    password: ${POSTGRES_PASSWORD:}
+    # The app connects as a least-privilege role (V4__app_role.sql): SELECT/INSERT only, owns
+    # nothing. Its password is set from here at startup and is required.
+    username: ${POSTGRES_APP_USER:walletledger_app}
+    password: ${POSTGRES_APP_PASSWORD:}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
     locations: classpath:db/migration
+    # Migrations run as the owner role, on the same database URL as the app.
+    user: ${POSTGRES_USER:walletledger}
+    password: ${POSTGRES_PASSWORD:}
+    placeholders:
+      "[app_db_user]": ${spring.datasource.username}
 
 app:
   admin:
