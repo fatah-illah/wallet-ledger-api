@@ -38,7 +38,9 @@ No live hosting: `docker compose up --build` runs everything locally.
 | Java | 21 | Local JDK 21.0.13 |
 | Spring Boot | **4.2.0** (released 2026-11-19) | 4.2 open-source support until **2027-12-31**. Fallback **4.1.3** (supported to 2027-07-31) only if springdoc does not work with 4.2.0 — decision recorded in the README. 3.5.x was rejected: its open-source support ended 2026-06-30. 4.0.x was rejected: support ends 2026-12-31. |
 | Build tool | **Maven 3.10.2** via `mvnw` | Maven 4 is still a release candidate (rc-7) |
-| springdoc-openapi | 3.2.x (latest 3.2.1) | Compatibility with Boot 4.2.0 is checked in Step 1 |
+| springdoc-openapi | **3.2.1** | Built against Boot 4.2.0 (the parent in its POM); confirmed working in Step 1 |
+| Maven Wrapper | 3.3.4 (`only-script`) | Pins Maven 3.10.2 with `distributionSha256Sum` (checked against the official `.sha512`) |
+| Spotless Maven plugin | 3.12.0 | google-java-format 2.0.0; `spotless:check` is bound to `verify` |
 | PostgreSQL | **`postgres:18.7-alpine`** | Tag verified on Docker Hub. 19.0 was skipped because it is too new (released 2026-11-16) |
 | JDK build image | `eclipse-temurin:21-jdk` | Tag verified |
 | JRE runtime image | `eclipse-temurin:21-jre` | Tag verified |
@@ -119,8 +121,10 @@ GET  /api/v1/admin/reconciliation
 
 ## 6. Engineering
 
-- **Structure:** packages by feature (`auth`, `wallet`, `ledger`, `transfer`, `idempotency`,
-  `common`), each with its own controller, service and repository. Spring Data JPA; Flyway owns
+- **Coordinates:** groupId `io.github.fatahillah`, artifactId `wallet-ledger-api`, base package
+  `io.github.fatahillah.walletledger`.
+- **Structure:** packages by feature under the base package (`auth`, `wallet`, `ledger`,
+  `transfer`, `idempotency`, `common`), each with its own controller, service and repository. Spring Data JPA; Flyway owns
   the schema (`ddl-auto=validate`).
 - **Observability:** Actuator `health` and `info` only; Spring Boot structured JSON logs;
   `X-Request-Id` added to every log line (MDC) and echoed in the response.
