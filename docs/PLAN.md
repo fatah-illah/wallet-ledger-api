@@ -145,6 +145,29 @@ GET  /api/v1/admin/reconciliation
 
 - History uses **cursor pagination** on `(created_at, id)`, newest first, with a `type` filter
   (`TOPUP` / `TRANSFER_IN` / `TRANSFER_OUT`) and a date range.
+  - **Source:** the wallet's ledger entries, joined with their journal (type) and, for transfers,
+    the `transfers` row (other side's wallet number, note). Each item is `{id (top-up/transfer
+    id), type, amount (signed: + in, − out), counterpartyWalletNumber?, note?, createdAt}`. The
+    other side appears only as a wallet number. The response is `{items, nextCursor}`;
+    `nextCursor` is null on the last page.
+  - **Keyset, not OFFSET:** `WHERE (created_at, id) < (cursor)`, `ORDER BY created_at DESC, id
+    DESC`, served by the index `ledger_entries_account_idx`. One extra row is fetched to know if
+    another page exists. The cursor is opaque base64url (`v1:<epoch-micros>:<entry-id>`). It only
+    marks a position: the wallet and filters always come from the request, so a forged or foreign
+    cursor reveals nothing. A bad cursor gets `400 MALFORMED_REQUEST "Invalid cursor"`.
+  - **Parameters:** `limit` 1–100 (default 20); `type` is one of the enum values; `from`
+    (inclusive) and `to` (exclusive) are ISO-8601 instants, offsets allowed (URL-encode `+`).
+    `from` must be before `to`. The wallet must be the caller's (404 otherwise, checked first;
+    admins get no bypass). Frozen wallets keep their history.
+  - **Consistency while new money moves:** entries are append-only and keyed by an immutable sort
+    key, so a walk never repeats an item, and every item that existed before the walk appears
+    exactly once, in order. New items appear only if they commit before the first page;
+    afterwards they are newer than the cursor and are picked up by the next walk from the top. Tested with
+    transfers running continuously in both directions during the walk. A deliberately off-by-one
+    cursor (`<=`) fails three tests.
+  - **Known nuance:** `created_at` is the posting transaction's start time. A transaction that
+    started before an already-served page but committed after it would land behind the cursor and
+    show up only on a fresh walk. Transactions here are short, so this window is milliseconds.
 - Errors use RFC 9457 `ProblemDetail` with a stable `code` field. An unreadable body is always
   `400 MALFORMED_REQUEST`. Invalid JSON gets "Request body is missing or not valid JSON". Valid
   JSON with a wrong field type gets a field-specific detail, e.g. "Field 'amount' must be a whole
