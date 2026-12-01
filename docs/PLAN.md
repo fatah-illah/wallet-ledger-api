@@ -66,12 +66,17 @@ build speed doesn't matter for a single-module project.
 
 | # | Decision |
 |---|---|
-| Currency | IDR only. Amounts are `BIGINT` whole rupiah. Each wallet has a `currency` column fixed to `IDR`. |
+| Currency | IDR only. Each ledger account has a `currency` column fixed to `IDR` (CHECK constraint). |
+| Money type | **Never `float`/`double`.** Amounts are `BIGINT` **whole rupiah** in the DB and `long` in Java. ISO 4217 gives IDR 2 decimals, but sen are not used in practice, so the smallest unit used is 1 rupiah. Integers are exact (no rounding, no scale to manage), fast to sum, and `long` holds about 9.2 × 10¹⁸ rupiah. Sums in Java use `Math.addExact`, so an overflow fails instead of wrapping around to a value that looks balanced. If sen were ever needed, the plan is to migrate to integer sen (× 100), still `BIGINT`, rather than switch to `NUMERIC`/`BigDecimal`. |
 | Wallets | Up to **5 per user**. Each has a public 10-digit `wallet_number` and a status of `ACTIVE` or `FROZEN`. |
 | Wallet vs ledger | `wallets` (product: owner, number, status) are separate from `ledger_accounts`; each wallet points to exactly one ledger account. System accounts have no wallet. |
 | Top-up source | System account `SYS_TOPUP_CLEARING`, allowed to go negative. There is no payment gateway. |
-| Ledger | `journal_transactions` + `ledger_entries` (debit/credit rows). Every journal sums to 0. Entries are **append-only**, enforced by a DB trigger. `ledger_accounts.balance` is a stored balance updated in the same DB transaction. The ledger never references users. |
-| Reconciliation | Each account's stored balance = the sum of its entries, **and** the sum of all balances = 0. Exposed to admins at `GET /admin/reconciliation`, and run by tests after the concurrency suite. |
+| Ledger | `journal_transactions` + `ledger_entries`. Each entry holds a **signed amount**: the change it makes to its account's balance (+ in, − out), instead of separate debit/credit columns. The ledger never references users. |
+| Balanced journals | Every journal has **≥ 2 entries summing to exactly 0**, at most one entry per account. Checked twice: in `PostingService` (`JournalRules`) before any write, **and** by a `DEFERRABLE INITIALLY DEFERRED` constraint trigger that checks each journal at COMMIT. Raw SQL that skips the service still cannot commit an unbalanced journal. Entries can only be added to a journal created in the same transaction, so balanced pairs can't be slipped into an old journal. |
+| Append-only | `BEFORE UPDATE/DELETE/TRUNCATE` triggers reject every change to journals and entries. Mistakes are corrected with a new `REVERSAL` journal (opposite amounts, `reverses_id` → original; `UNIQUE`, so a journal is reversed at most once; a reversal can't itself be reversed). Timestamps are set by the DB. |
+| Balance | **Stored balance** in `ledger_accounts.balance`, not `SUM(entries)` on every read. Why: reading a balance stays O(1) as history grows, and the account row is the natural target for the `FOR UPDATE` lock the funds check needs. The cost of a stored balance is that it can drift, so: (1) it is **written only by a DB trigger** on entry insert, in the same transaction; (2) a direct `UPDATE` of the balance is rejected; (3) a CHECK keeps non-system accounts ≥ 0, a backstop to the service's `INSUFFICIENT_FUNDS` check; (4) reconciliation recomputes every balance from the entries. |
+| Reconciliation | `ReconciliationService` (one REPEATABLE READ snapshot) checks that each account's stored balance = the sum of its entries, that the sum of all balances = 0, and that every journal sums to 0 with ≥ 2 entries. Exposed to admins at `GET /admin/reconciliation` (Step 11), and run by tests after the concurrency suite. |
+| Ledger access | Plain SQL (`JdbcClient`) in the `ledger` package, not JPA: every statement is visible, and no persistence context can cache a balance that the trigger has already changed. |
 | Locking | Pessimistic `SELECT … FOR UPDATE` on both ledger accounts, **always locked in ascending id order** so transfers can't deadlock. |
 | Idempotency | `Idempotency-Key` header required on top-up and transfer. Keys are scoped per user. The server stores the key with a request hash and the saved response, written **in the same DB transaction** as the money movement. Same key + same body → return the saved response; different body → `422`; first request still running → `409`; keys expire after 24 hours. |
 | Business rules | Amount > 0; a single transfer ≤ 50,000,000 IDR (configurable); `422 INSUFFICIENT_FUNDS`; transfers to the same wallet are rejected; frozen wallets can't send or receive. No daily limits, no fees. |
@@ -187,3 +192,7 @@ work stops for review and the author's commit.
 
 Refresh tokens and logout, multi-currency, fees and daily limits, payment-gateway top-ups,
 withdrawals, live hosting, Prometheus/Grafana, Maven 4, PostgreSQL 19.
+
+Known limitation: the app connects as the database owner (the role Flyway also uses), and an owner
+can disable the ledger triggers. In production, the app would use a separate role with only
+`SELECT`/`INSERT` on the ledger tables, and migrations would run as the owner.
