@@ -18,6 +18,8 @@ Thumbs.db
 !.env.example
 *.pem
 *.key
+# JetBrains HTTP Client secrets (docs/http-client.env.json is the committed, secret-free part)
+http-client.private.env.json
 
 # Logs
 *.log

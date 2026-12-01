@@ -1,0 +1,174 @@
+### Wallet Ledger API: a walkthrough to run request by request.
+#
+# Format: JetBrains HTTP Client (IntelliJ IDEA's built-in client, or the ijhttp CLI). Run the
+# requests from top to bottom; response handlers ("> {% ... %}") save tokens, ids and cursors for
+# the requests that follow. The same flow runs non-interactively with scripts/demo.sh.
+#
+# Start the app first:  docker compose up --build -d --wait
+#
+# Variables come from the "local" environment (pick it in the editor's environment selector):
+#   docs/http-client.env.json          committed: base, adminEmail, an EMPTY adminPassword
+#   docs/http-client.private.env.json  git-ignored: your real adminPassword (= ADMIN_PASSWORD
+#                                      in .env); it overrides the committed file
+# This file itself never holds a secret. Only step 8 needs adminPassword.
+
+### 1a. Register Alice (a fresh email each run). Returns an access token valid 15 minutes.
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{"email": "alice.{{$timestamp}}@example.com", "password": "demo-password-123", "fullName": "Alice"}
+
+> {%
+  client.test("201 Created", () => client.assert(response.status === 201));
+  client.global.set("alice", response.body.accessToken);
+  // One Idempotency-Key per logical operation; reused below to show a safe retry.
+  client.global.set("transferKey", "demo-transfer-" + Date.now());
+%}
+
+### 1b. Register Bob
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{"email": "bob.{{$timestamp}}@example.com", "password": "demo-password-123", "fullName": "Bob"}
+
+> {% client.global.set("bob", response.body.accessToken); %}
+
+### 1c. Who am I? (401 without the Authorization header)
+GET {{base}}/me
+Authorization: Bearer {{alice}}
+
+### 2a. Alice opens a wallet (10-digit number with a check digit)
+POST {{base}}/wallets
+Authorization: Bearer {{alice}}
+
+> {%
+  client.global.set("aliceWallet", response.body.id);
+  client.global.set("aliceNumber", response.body.walletNumber);
+%}
+
+### 2b. Bob opens a wallet
+POST {{base}}/wallets
+Authorization: Bearer {{bob}}
+
+> {%
+  client.global.set("bobWallet", response.body.id);
+  client.global.set("bobNumber", response.body.walletNumber);
+%}
+
+### 3. Alice tops up 100,000 IDR (whole rupiah, a JSON integer). Idempotency-Key is required.
+POST {{base}}/wallets/{{aliceWallet}}/top-ups
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{"amount": 100000}
+
+### 4a. Alice sends Bob 25,000 IDR
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{transferKey}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 25000, "note": "Lunch"}
+
+> {% client.global.set("transferId", response.body.id); %}
+
+### 4b. The client retries the SAME request with the SAME key (e.g. after a timeout):
+###     201 with the original body and "Idempotent-Replayed: true". Money moves only once.
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{transferKey}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 25000, "note": "Lunch"}
+
+> {%
+  client.test("replayed", () => {
+    client.assert(response.headers.valueOf("Idempotent-Replayed") === "true");
+    client.assert(response.body.id === client.global.get("transferId"));
+  });
+%}
+
+### 4c. Balances: Alice 75,000, Bob 25,000 (debited and credited once)
+GET {{base}}/wallets/{{aliceWallet}}
+Authorization: Bearer {{alice}}
+
+### 5a. Same key, different amount: 422 IDEMPOTENCY_KEY_REUSED
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{transferKey}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 30000, "note": "Lunch"}
+
+### 5b. More than the balance: 422 INSUFFICIENT_FUNDS (nothing is written)
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 1000000}
+
+### 5c. A decimal amount: 400 "Field 'amount' must be a whole number"
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 100.5}
+
+### 6a. Bob's view of the transfer: INCOMING, Alice appears only as a wallet number
+GET {{base}}/transfers/{{transferId}}
+Authorization: Bearer {{bob}}
+
+### 6b. Bob asks for Alice's wallet: 404, exactly like a wallet that doesn't exist
+GET {{base}}/wallets/{{aliceWallet}}
+Authorization: Bearer {{bob}}
+
+### 7a. Alice's history, newest first, one item per page
+GET {{base}}/wallets/{{aliceWallet}}/transactions?limit=1
+Authorization: Bearer {{alice}}
+
+> {% client.global.set("cursor", response.body.nextCursor); %}
+
+### 7b. The next (older) page; nextCursor is null on the last page
+GET {{base}}/wallets/{{aliceWallet}}/transactions?limit=1&cursor={{cursor}}
+Authorization: Bearer {{alice}}
+
+### 7c. Only top-ups
+GET {{base}}/wallets/{{aliceWallet}}/transactions?type=TOPUP
+Authorization: Bearer {{alice}}
+
+### 8a. Admin login (adminPassword comes from docs/http-client.private.env.json)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{"email": "{{adminEmail}}", "password": "{{adminPassword}}"}
+
+> {% client.global.set("admin", response.body.accessToken); %}
+
+### 8b. Reconcile the ledger: "balanced": true
+GET {{base}}/admin/reconciliation
+Authorization: Bearer {{admin}}
+
+### 8c. Freeze Bob's wallet (audited with the reason)...
+POST {{base}}/admin/wallets/{{bobWallet}}/freeze
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{"reason": "Demo: suspicious activity reported"}
+
+### 8d. ...so a transfer to it is refused: 422 WALLET_FROZEN
+POST {{base}}/transfers
+Authorization: Bearer {{alice}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{"fromWalletId": "{{aliceWallet}}", "toWalletNumber": "{{bobNumber}}", "amount": 1000}
+
+### 8e. Unfreeze it again
+POST {{base}}/admin/wallets/{{bobWallet}}/unfreeze
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{"reason": "Demo: cleared after review"}
