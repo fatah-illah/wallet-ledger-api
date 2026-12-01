@@ -19,8 +19,9 @@ No live hosting: `docker compose up --build` runs everything locally.
    - For local dev only, a missing JWT key pair is generated in memory at startup (and a warning is
      logged). Startup fails if the admin password is not set.
    - `.env` is git-ignored; only `.env.example` with **blank values** is committed.
-   - CI has a secret-scan job that **fails if any tracked file contains `BEGIN PRIVATE KEY`**
-     (also `BEGIN RSA PRIVATE KEY` / `BEGIN EC PRIVATE KEY`).
+   - CI has a secret-scan job (`scripts/check-no-private-keys.sh`) that **fails if any file
+     contains a PEM private-key header**: `BEGIN PRIVATE KEY` between five-dash markers, with
+     or without a key type such as RSA, EC or OPENSSH.
 5. **Verify exact versions before pinning.** Before pinning any dependency, Maven plugin, GitHub
    Action or Docker image, confirm that **exact tag/version exists** — not just the major:
    - Maven artifacts: `repo1.maven.org/.../maven-metadata.xml`
