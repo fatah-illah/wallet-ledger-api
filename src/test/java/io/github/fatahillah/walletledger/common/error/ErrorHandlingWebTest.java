@@ -2,6 +2,8 @@ package io.github.fatahillah.walletledger.common.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.fatahillah.walletledger.common.security.JwtConfig;
+import io.github.fatahillah.walletledger.common.security.SecurityConfig;
 import io.github.fatahillah.walletledger.common.web.RequestIdFilter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -14,6 +16,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,9 +26,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Every error type must come back as application/problem+json with a stable code. */
-@WebMvcTest
-@Import(ErrorHandlingWebTest.TestController.class)
+@WebMvcTest(controllers = ErrorHandlingWebTest.TestController.class)
+@Import({ErrorHandlingWebTest.TestController.class, SecurityConfig.class, JwtConfig.class})
 @ExtendWith(OutputCaptureExtension.class)
+@WithMockUser // past security, so each test reaches the controller and its error path
 class ErrorHandlingWebTest {
 
   @Autowired MockMvcTester mvc;

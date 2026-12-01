@@ -13,6 +13,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -36,6 +38,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler(ApiException.class)
   ResponseEntity<ProblemDetail> handleApi(ApiException ex) {
     return respond(problem(ex.code(), ex.getMessage()));
+  }
+
+  /**
+   * Missing, expired, tampered or otherwise invalid credentials. Security routes these here (see
+   * SecurityConfig) so 401s have the same shape as every other error. The detail is deliberately
+   * the same for every cause, so it tells an attacker nothing about why the token was rejected.
+   */
+  @ExceptionHandler(AuthenticationException.class)
+  ResponseEntity<ProblemDetail> handleAuthentication(AuthenticationException ex) {
+    return ResponseEntity.status(ErrorCode.UNAUTHORIZED.status())
+        .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+        .body(problem(ErrorCode.UNAUTHORIZED, "A valid access token is required"));
+  }
+
+  @ExceptionHandler(AccessDeniedException.class)
+  ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException ex) {
+    return respond(problem(ErrorCode.FORBIDDEN, "You do not have permission for this action"));
   }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)

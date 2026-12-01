@@ -15,6 +15,20 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+app:
+  admin:
+    email: ${ADMIN_EMAIL:admin@walletledger.local}
+    # Required. Startup fails if missing (no default admin password, ever).
+    password: ${ADMIN_PASSWORD:}
+    full-name: Administrator
+  security:
+    jwt:
+      issuer: wallet-ledger-api
+      audience: wallet-ledger-api
+      access-token-ttl: 15m
+      # PKCS#8 RSA key (PEM or one-line base64). Blank = temporary key for local dev.
+      private-key: ${JWT_PRIVATE_KEY:}
+
 logging:
   structured:
     format:

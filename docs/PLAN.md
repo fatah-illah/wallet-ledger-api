@@ -82,7 +82,23 @@ build speed doesn't matter for a single-module project.
 - Register and login return an **RS256 access JWT valid for 15 minutes**, issued and validated by
   Spring Security's OAuth2 resource-server support (no hand-written filter). No refresh tokens;
   they are listed as future work.
-- Roles: `USER` and `ADMIN`. The admin user is created at startup from env vars.
+- Tokens carry `iss`, `aud`, `sub` (user id), `iat`, `nbf`, `exp`, `jti` and `roles`. The decoder
+  accepts only RS256 and checks the signature, `exp`/`nbf` (60 s clock skew), `iss` and `aud`.
+  Every rejected token gets the same `401 UNAUTHORIZED` ProblemDetail with `WWW-Authenticate:
+  Bearer`. The signing key comes from `JWT_PRIVATE_KEY` (PKCS#8, ≥ 2048 bits); if it is blank, a
+  temporary key is generated with a warning.
+- Passwords are hashed with **Argon2id** at the OWASP minimum settings (m = 19 MiB, t = 2, p = 1),
+  stored as `{argon2}…` via a `DelegatingPasswordEncoder` so they can be upgraded later.
+  Passwords and tokens are never logged: request and settings classes redact them in
+  `toString()`, and tests check the captured log output.
+- Login returns the same `401 INVALID_CREDENTIALS` for an unknown email and a wrong password.
+  For an unknown email it still checks the password against a dummy hash, so both take about the
+  same time. Accepted trade-off: register returns `409 EMAIL_ALREADY_REGISTERED`, which does
+  reveal whether an email exists. The fix (rate limiting or email verification) is out of scope.
+- Roles: `USER` and `ADMIN`. The admin user is created at startup from `ADMIN_EMAIL` /
+  `ADMIN_PASSWORD`. Startup fails if the password is missing or not 12–128 characters, and the
+  error never includes the value. Creation is idempotent (`INSERT … ON CONFLICT DO NOTHING`):
+  restarting never duplicates the admin or resets its password.
 - **Ownership rule.** A user can only read or use their own resources:
   - `GET /wallets/{id}`, `POST /wallets/{id}/top-ups`, `GET /wallets/{id}/transactions`: caller
     must own the wallet.

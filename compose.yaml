@@ -32,6 +32,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-walletledger}
       POSTGRES_USER: ${POSTGRES_USER:-walletledger}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@walletledger.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env (copy .env.example)}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
     ports:
       - "${APP_PORT:-8080}:8080"
 

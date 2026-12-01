@@ -38,11 +38,12 @@ class ApplicationSmokeTest {
   }
 
   @Test
-  void unknownRouteReturnsProblemDetailWithRequestId() throws Exception {
+  void anonymousCallToProtectedRouteReturnsProblemDetailWithRequestId() throws Exception {
     var response = get("/no-such-route");
-    assertThat(response.statusCode()).isEqualTo(404);
+    // Everything except auth, health and API docs needs a token, so security answers first.
+    assertThat(response.statusCode()).isEqualTo(401);
     assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
-    assertThat(response.body()).contains("\"code\":\"RESOURCE_NOT_FOUND\"");
+    assertThat(response.body()).contains("\"code\":\"UNAUTHORIZED\"");
     var requestId = response.headers().firstValue("X-Request-Id");
     assertThat(requestId).isPresent();
     assertThat(response.body()).contains("\"requestId\":\"" + requestId.get() + "\"");
