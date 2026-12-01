@@ -27,11 +27,25 @@ public final class ApiClient {
     return send(request(path, token).GET());
   }
 
+  /**
+   * POST with a fresh random Idempotency-Key, so every call is a new, independent request
+   * (endpoints that don't use the header ignore it). Use {@link #postWithKey} to control the key.
+   */
   public Response post(String path, String json, @Nullable String token) {
-    return send(
+    return postWithKey(path, json, token, UUID.randomUUID().toString());
+  }
+
+  /** POST with exactly this Idempotency-Key, or with no such header when {@code key} is null. */
+  public Response postWithKey(
+      String path, String json, @Nullable String token, @Nullable String key) {
+    HttpRequest.Builder builder =
         request(path, token)
             .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json)));
+            .POST(HttpRequest.BodyPublishers.ofString(json));
+    if (key != null) {
+      builder.header("Idempotency-Key", key);
+    }
+    return send(builder);
   }
 
   /** Registers a fresh user with a unique email and returns the auth response body. */

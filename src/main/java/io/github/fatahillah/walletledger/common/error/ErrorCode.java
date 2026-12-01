@@ -20,6 +20,9 @@ public enum ErrorCode {
   RECIPIENT_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Recipient not found"),
   SAME_WALLET(HttpStatus.UNPROCESSABLE_CONTENT, "Same wallet"),
   WALLET_FROZEN(HttpStatus.UNPROCESSABLE_CONTENT, "Wallet frozen"),
+  IDEMPOTENCY_KEY_INVALID(HttpStatus.BAD_REQUEST, "Invalid idempotency key"),
+  IDEMPOTENCY_KEY_IN_USE(HttpStatus.CONFLICT, "Idempotency key in use"),
+  IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused"),
   METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
   UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");

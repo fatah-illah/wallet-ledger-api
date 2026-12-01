@@ -30,6 +30,9 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
+  idempotency:
+    # How long a stored result is replayed for the same Idempotency-Key.
+    ttl: 24h
   limits:
     # Whole rupiah. There is no payment gateway, so this caps what one call can mint.
     max-top-up-amount: 50000000

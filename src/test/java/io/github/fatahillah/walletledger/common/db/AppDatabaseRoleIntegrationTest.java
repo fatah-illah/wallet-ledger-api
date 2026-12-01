@@ -84,7 +84,8 @@ class AppDatabaseRoleIntegrationTest {
   }
 
   @Test
-  void appHasExactlySelectAndInsertOnTheLedgerTables() {
+  void appHasExactlyTheseTableGrants() {
+    // SELECT/INSERT everywhere; the only DELETE is on idempotency_keys (expiry), never the ledger.
     var privileges =
         owner
             .jdbc()
@@ -100,6 +101,9 @@ class AppDatabaseRoleIntegrationTest {
 
     assertThat(privileges)
         .containsExactlyInAnyOrder(
+            "idempotency_keys:DELETE",
+            "idempotency_keys:INSERT",
+            "idempotency_keys:SELECT",
             "journal_transactions:INSERT",
             "journal_transactions:SELECT",
             "ledger_accounts:INSERT",
