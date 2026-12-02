@@ -6,6 +6,7 @@ import io.github.fatahillah.walletledger.ledger.Journal;
 import io.github.fatahillah.walletledger.ledger.JournalType;
 import io.github.fatahillah.walletledger.ledger.Posting;
 import io.github.fatahillah.walletledger.ledger.PostingService;
+import io.github.fatahillah.walletledger.outbox.OutboxEvents;
 import io.github.fatahillah.walletledger.wallet.LimitsProperties;
 import io.github.fatahillah.walletledger.wallet.Wallet;
 import io.github.fatahillah.walletledger.wallet.WalletService;
@@ -23,16 +24,19 @@ public class TransferService {
   private final PostingService posting;
   private final TransferRepository transfers;
   private final LimitsProperties limits;
+  private final OutboxEvents outbox;
 
   TransferService(
       WalletService wallets,
       PostingService posting,
       TransferRepository transfers,
-      LimitsProperties limits) {
+      LimitsProperties limits,
+      OutboxEvents outbox) {
     this.wallets = wallets;
     this.posting = posting;
     this.transfers = transfers;
     this.limits = limits;
+    this.outbox = outbox;
   }
 
   /**
@@ -82,6 +86,8 @@ public class TransferService {
                 new Posting(to.ledgerAccountId(), amount)));
     String storedNote = normalize(note);
     transfers.insert(journal.id(), from.id(), to.id(), amount, storedNote);
+    // Same transaction, after the transfer row it is built from: commits or rolls back with it.
+    outbox.transferCompleted(journal.id());
 
     return new TransferResponse(
         journal.id(),

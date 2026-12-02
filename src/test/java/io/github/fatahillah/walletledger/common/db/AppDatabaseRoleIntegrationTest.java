@@ -85,7 +85,8 @@ class AppDatabaseRoleIntegrationTest {
 
   @Test
   void appHasExactlyTheseTableGrants() {
-    // SELECT/INSERT everywhere; the only DELETE is on idempotency_keys (expiry), never the ledger.
+    // SELECT/INSERT everywhere except outbox_events (INSERT only); the only DELETE is on
+    // idempotency_keys (expiry), never the ledger.
     var privileges =
         owner
             .jdbc()
@@ -110,6 +111,7 @@ class AppDatabaseRoleIntegrationTest {
             "ledger_accounts:SELECT",
             "ledger_entries:INSERT",
             "ledger_entries:SELECT",
+            "outbox_events:INSERT",
             "transfers:INSERT",
             "transfers:SELECT",
             "users:INSERT",
@@ -177,6 +179,25 @@ class AppDatabaseRoleIntegrationTest {
     assertDenied(
         () -> app.queryForList("SELECT id FROM ledger_accounts FOR UPDATE"),
         "permission denied for table ledger_accounts");
+  }
+
+  @Test
+  void appCanOnlyInsertOutboxEvents() {
+    // The app writes events (OutboxIntegrationTest posts through it); it can't read, change, remove
+    // them or switch off their guard.
+    assertDenied(
+        () -> app.queryForList("SELECT event_id FROM outbox_events"),
+        "permission denied for table outbox_events");
+    assertDenied(
+        () -> app.update("UPDATE outbox_events SET published_at = now()"),
+        "permission denied for table outbox_events");
+    assertDenied(
+        () -> app.update("DELETE FROM outbox_events"), "permission denied for table outbox_events");
+    assertDenied(
+        () -> app.execute("TRUNCATE outbox_events"), "permission denied for table outbox_events");
+    assertDenied(
+        () -> app.execute("ALTER TABLE outbox_events DISABLE TRIGGER outbox_events_guard"),
+        "must be owner of table outbox_events");
   }
 
   @Test

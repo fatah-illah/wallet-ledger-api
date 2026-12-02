@@ -62,6 +62,7 @@ class TransferConcurrencyIntegrationTest {
     assertBalances(expected);
     assertThat(balance(a) + balance(b)).isEqualTo(20_000);
     assertThat(transferCount(a, b)).isEqualTo(succeeded);
+    assertThat(transferEventCount(a, b)).as("one outbox event per transfer").isEqualTo(succeeded);
     assertNoDeadlocksSince(deadlocksBefore);
     assertLedgerReconciles();
   }
@@ -236,6 +237,26 @@ class TransferConcurrencyIntegrationTest {
                 """
                 SELECT count(*) FROM transfers
                 WHERE (from_wallet_id, to_wallet_id) IN ((?::uuid, ?::uuid), (?::uuid, ?::uuid))\
+                """,
+                Long.class,
+                x.walletId(),
+                y.walletId(),
+                y.walletId(),
+                x.walletId());
+    return n == null ? 0 : n;
+  }
+
+  /** TransferCompleted outbox rows between the two wallets, in either direction. */
+  private long transferEventCount(Party x, Party y) {
+    Long n =
+        owner
+            .jdbc()
+            .queryForObject(
+                """
+                SELECT count(*) FROM outbox_events
+                WHERE event_type = 'TransferCompleted'
+                  AND (value -> 'payload' ->> 'fromWalletId', value -> 'payload' ->> 'toWalletId')
+                      IN ((?, ?), (?, ?))\
                 """,
                 Long.class,
                 x.walletId(),

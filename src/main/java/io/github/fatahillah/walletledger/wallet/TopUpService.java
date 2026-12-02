@@ -8,6 +8,7 @@ import io.github.fatahillah.walletledger.ledger.LedgerAccountService;
 import io.github.fatahillah.walletledger.ledger.Posting;
 import io.github.fatahillah.walletledger.ledger.PostingService;
 import io.github.fatahillah.walletledger.ledger.SystemAccount;
+import io.github.fatahillah.walletledger.outbox.OutboxEvents;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -27,16 +28,19 @@ public class TopUpService {
   private final LedgerAccountService ledgerAccounts;
   private final PostingService posting;
   private final LimitsProperties limits;
+  private final OutboxEvents outbox;
 
   TopUpService(
       WalletService wallets,
       LedgerAccountService ledgerAccounts,
       PostingService posting,
-      LimitsProperties limits) {
+      LimitsProperties limits,
+      OutboxEvents outbox) {
     this.wallets = wallets;
     this.ledgerAccounts = ledgerAccounts;
     this.posting = posting;
     this.limits = limits;
+    this.outbox = outbox;
   }
 
   /**
@@ -70,6 +74,8 @@ public class TopUpService {
             JournalType.TOPUP,
             "Top-up to wallet " + wallet.walletNumber(),
             List.of(new Posting(clearing, -amount), new Posting(wallet.ledgerAccountId(), amount)));
+    // Same transaction: the event commits or rolls back with the money.
+    outbox.topUpCompleted(journal.id());
 
     long balance = ledgerAccounts.get(wallet.ledgerAccountId()).balance();
     return new TopUpResponse(journal.id(), wallet.id(), amount, balance, journal.createdAt());
