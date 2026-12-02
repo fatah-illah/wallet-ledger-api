@@ -177,7 +177,7 @@ Each point is tested; [`docs/PLAN.md`](docs/PLAN.md) has the full reasoning.
 ## Testing
 
 ```bash
-./mvnw verify   # 231 tests on a real PostgreSQL (Testcontainers; Docker must be running),
+./mvnw verify   # 246 tests on a real PostgreSQL (Testcontainers; Docker must be running),
                 # plus formatting (Spotless) and coverage (JaCoCo: target/site/jacoco)
 ```
 

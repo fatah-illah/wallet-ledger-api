@@ -338,9 +338,10 @@ class OutboxIntegrationTest {
   }
 
   /**
-   * This connection's not-yet-flushed insert count for outbox_events (the app role can't SELECT the
-   * table itself). It can include earlier transactions on the same connection, so callers take the
-   * difference within one transaction, where nothing is flushed.
+   * This connection's not-yet-flushed insert count for outbox_events: what was inserted, which a
+   * rolled-back transaction leaves no other trace of. It can include earlier transactions on the
+   * same connection, so callers take the difference within one transaction, where nothing is
+   * flushed.
    */
   private long outboxRowsInserted() {
     Long n =

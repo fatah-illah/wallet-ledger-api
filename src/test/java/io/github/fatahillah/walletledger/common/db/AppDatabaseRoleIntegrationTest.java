@@ -8,6 +8,7 @@ import io.github.fatahillah.walletledger.ledger.LedgerAccountService;
 import io.github.fatahillah.walletledger.ledger.Posting;
 import io.github.fatahillah.walletledger.ledger.PostingService;
 import io.github.fatahillah.walletledger.ledger.SystemAccount;
+import io.github.fatahillah.walletledger.support.ApiClient;
 import io.github.fatahillah.walletledger.support.IntegrationTest;
 import io.github.fatahillah.walletledger.support.OwnerDatabase;
 import io.github.fatahillah.walletledger.support.TestcontainersConfiguration;
@@ -18,6 +19,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -28,6 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @IntegrationTest
 class AppDatabaseRoleIntegrationTest {
 
+  @LocalServerPort int port;
   @Autowired JdbcTemplate app;
   @Autowired OwnerDatabase owner;
   @Autowired PostingService posting;
@@ -85,8 +88,8 @@ class AppDatabaseRoleIntegrationTest {
 
   @Test
   void appHasExactlyTheseTableGrants() {
-    // SELECT/INSERT everywhere except outbox_events (INSERT only); the only DELETE is on
-    // idempotency_keys (expiry), never the ledger.
+    // SELECT/INSERT everywhere; the only DELETE is on idempotency_keys (expiry), never the ledger.
+    // UPDATE is column-level (see the next test), so it isn't listed here.
     var privileges =
         owner
             .jdbc()
@@ -112,6 +115,7 @@ class AppDatabaseRoleIntegrationTest {
             "ledger_entries:INSERT",
             "ledger_entries:SELECT",
             "outbox_events:INSERT",
+            "outbox_events:SELECT",
             "transfers:INSERT",
             "transfers:SELECT",
             "users:INSERT",
@@ -123,7 +127,7 @@ class AppDatabaseRoleIntegrationTest {
   }
 
   @Test
-  void theOnlyUpdatePrivilegeIsWalletStatus() {
+  void theOnlyUpdatePrivilegesAreWalletStatusAndOutboxPublishedAt() {
     var columns =
         owner
             .jdbc()
@@ -137,7 +141,7 @@ class AppDatabaseRoleIntegrationTest {
                 """,
                 String.class,
                 TestcontainersConfiguration.APP_DB_USER);
-    assertThat(columns).containsExactly("wallets.status");
+    assertThat(columns).containsExactly("outbox_events.published_at", "wallets.status");
 
     assertDenied(
         () -> app.update("UPDATE wallets SET owner_id = owner_id"),
@@ -182,14 +186,37 @@ class AppDatabaseRoleIntegrationTest {
   }
 
   @Test
-  void appCanOnlyInsertOutboxEvents() {
-    // The app writes events (OutboxIntegrationTest posts through it); it can't read, change, remove
-    // them or switch off their guard.
+  void appCanOnlyWriteReadAndMarkOutboxEventsPublished() {
+    // A top-up through the API writes one event, as the app role.
+    var api = new ApiClient(port);
+    String token = api.registerNewUser("role-test-pw-1").get("accessToken").asString();
+    String wallet = api.post("/api/v1/wallets", "", token).json().get("id").asString();
+    assertThat(
+            api.post("/api/v1/wallets/" + wallet + "/top-ups", "{\"amount\":10}", token).status())
+        .isEqualTo(201);
+
+    // SELECT and UPDATE (published_at) for the publisher; the V9 trigger still allows only
+    // setting published_at once, from null.
+    String eventId =
+        app.queryForObject(
+            "SELECT event_id::text FROM outbox_events WHERE wallet_id = ?::uuid",
+            String.class,
+            wallet);
+    String markPublished =
+        "UPDATE outbox_events SET published_at = clock_timestamp() WHERE event_id = ?::uuid";
+    assertThat(app.update(markPublished, eventId)).isEqualTo(1);
     assertDenied(
-        () -> app.queryForList("SELECT event_id FROM outbox_events"),
-        "permission denied for table outbox_events");
+        () -> app.update(markPublished, eventId),
+        "the only allowed change is setting published_at once, from null");
     assertDenied(
-        () -> app.update("UPDATE outbox_events SET published_at = now()"),
+        () ->
+            app.update(
+                "UPDATE outbox_events SET published_at = NULL WHERE event_id = ?::uuid", eventId),
+        "the only allowed change is setting published_at once, from null");
+
+    // No other column, no removal, no switching off the guard.
+    assertDenied(
+        () -> app.update("UPDATE outbox_events SET value = value"),
         "permission denied for table outbox_events");
     assertDenied(
         () -> app.update("DELETE FROM outbox_events"), "permission denied for table outbox_events");

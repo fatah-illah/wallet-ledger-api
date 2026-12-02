@@ -21,6 +21,13 @@ spring:
     password: ${POSTGRES_PASSWORD:}
     placeholders:
       "[app_db_user]": ${spring.datasource.username}
+  task:
+    scheduling:
+      pool:
+        # Scheduled jobs: idempotency-key purge and, when enabled, the outbox poller and its backlog
+        # log. The poller can block for up to its send timeout while Kafka is down; the others
+        # keep running on their own threads.
+        size: 3
   jackson:
     # Money arrives as JSON integers only: 100.5 must be rejected, not truncated to 100, and "100"
     # (a string) must not be silently turned into a number.
@@ -37,6 +44,20 @@ app:
     # Whole rupiah. There is no payment gateway, so this caps what one call can mint.
     max-top-up-amount: 50000000
     max-transfer-amount: 50000000
+  outbox:
+    publisher:
+      # Off by default: the app then never connects to Kafka and events stay in outbox_events.
+      enabled: ${OUTBOX_PUBLISHER_ENABLED:false}
+      # Required when enabled, e.g. kafka:9092.
+      bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:}
+      topic: wallet.transfers
+      batch-size: 100
+      poll-interval: 500ms
+      # A batch not fully acknowledged within this time is rolled back and retried.
+      send-timeout: 10s
+      backoff-initial: 1s
+      backoff-max: 30s
+      backlog-log-interval: 1m
   admin:
     email: ${ADMIN_EMAIL:admin@walletledger.local}
     # Required. Startup fails if missing (no default admin password, ever).
